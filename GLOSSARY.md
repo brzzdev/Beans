@@ -8,7 +8,7 @@ A macOS menu bar app that prevents idle display sleep by holding an
 **Activation**:
 The current keep-awake session — whether the display is being kept awake and, if so,
 for how long. Modelled as a three-case state: `inactive`, `indefinite`, `timed(Duration)`.
-The power assertion is held if and only if the Activation is not `inactive`.
+The **power assertion** is held if and only if the Activation is not `inactive`.
 _Avoid_: active flag, awake state, isActive (that's a derived convenience, not the concept)
 
 **ActivationDuration**:
