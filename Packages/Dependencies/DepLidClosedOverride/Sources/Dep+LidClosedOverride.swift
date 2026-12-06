@@ -13,7 +13,6 @@ extension DependencyValues {
 }
 
 public enum LidClosedOverrideError: Error {
-	/// The helper couldn't clear `SleepDisabled`, so unregistering it would leave sleep disabled.
 	case settingStillHeld
 }
 
@@ -76,7 +75,16 @@ private final class HelperConnection: Sendable {
 
 	private let session = Mutex<XPCSession?>(nil)
 
+	/// A session cancelled by a helper restart fails once, so retry on a fresh one.
 	func send(_ request: HelperRequest) async throws -> OverrideState {
+		do {
+			return try await sendOnce(request)
+		} catch {
+			return try await sendOnce(request)
+		}
+	}
+
+	private func sendOnce(_ request: HelperRequest) async throws -> OverrideState {
 		let session = try currentSession()
 		do {
 			return try await withCheckedThrowingContinuation { continuation in

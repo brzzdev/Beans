@@ -2,7 +2,7 @@ import Foundation
 import LidClosedOverride
 import OSLog
 
-/// The helper daemon's state and decisions. Every call runs on the daemon's one queue.
+/// The helper daemon's state and decisions.
 ///
 /// `SleepDisabled` survives this process, so whether the helper set it is kept on disk:
 /// the helper clears only a setting it made, and clears it again on its next start.
@@ -15,8 +15,6 @@ struct HelperCore {
 	private static let applyAttempts = 50
 	private static let applyPollInterval = Duration.milliseconds(100)
 	private static let shutdownAttempts = 3
-	private static let sleepAttempts = 3
-	private static let sleepRetryInterval = Duration.seconds(1)
 
 	private var armed: Armed?
 	private let environment: HelperEnvironment
@@ -143,21 +141,18 @@ struct HelperCore {
 	}
 
 	/// The kernel doesn't re-check the lid when `SleepDisabled` clears, so a shut Mac stays awake.
-	/// A refused request stays pending for the next tick.
+	/// A refused request stays pending for the next tick, which checks the lid again.
 	private mutating func sleepIfPending() {
 		guard isSleepPending else { return }
 		guard environment.isLidClosed(), environment.clamshellCausesSleep() else {
 			isSleepPending = false
 			return
 		}
-		for _ in 0 ..< Self.sleepAttempts {
-			if environment.sleepSystem() {
-				logger.info("Lid closed, sleeping")
-				isSleepPending = false
-				return
-			}
-			environment.wait(Self.sleepRetryInterval)
+		guard environment.sleepSystem() else {
+			logger.error("Sleep refused with the lid closed, retrying next tick")
+			return
 		}
-		logger.error("Failed to sleep with the lid closed")
+		logger.info("Lid closed, sleeping")
+		isSleepPending = false
 	}
 }

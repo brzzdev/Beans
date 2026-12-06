@@ -62,16 +62,36 @@ struct HelperCoreTests {
 		let system = FakeSystem(
 			isLidClosed: true,
 			ownsSetting: true,
+			refusesSleep: true,
 			sleepDisabled: true,
-			sleepRefusals: 3,
 		)
 		var core = HelperCore(environment: system.environment)
 
 		core.start()
+		core.tick()
 		#expect(system.events == [.pmset(sleepDisabled: false)])
 
+		system.allowSleep()
 		core.tick()
 		#expect(system.events == [.pmset(sleepDisabled: false), .sleep])
+	}
+
+	@Test
+	func `a refused sleep is dropped once the lid opens`() {
+		let system = FakeSystem(
+			isLidClosed: true,
+			ownsSetting: true,
+			refusesSleep: true,
+			sleepDisabled: true,
+		)
+		var core = HelperCore(environment: system.environment)
+		core.start()
+
+		system.openLid()
+		system.allowSleep()
+		core.tick()
+
+		#expect(system.events == [.pmset(sleepDisabled: false)])
 	}
 
 	@Test
@@ -149,9 +169,9 @@ private final class FakeSystem: Sendable {
 		var pmsetFailures: Int
 		var powerSource = PowerSource.ac
 		var recordingFails: Bool
+		var refusesSleep: Bool
 		var requestedSleepDisabled: Bool
 		var sleepDisabled: Bool
-		var sleepRefusals: Int
 	}
 
 	private let state: Mutex<State>
@@ -206,11 +226,7 @@ private final class FakeSystem: Sendable {
 			},
 			sleepSystem: {
 				self.state.withLock { state in
-					guard !state.sleepDisabled else { return false }
-					guard state.sleepRefusals == 0 else {
-						state.sleepRefusals -= 1
-						return false
-					}
+					guard !state.sleepDisabled, !state.refusesSleep else { return false }
 					state.events.append(.sleep)
 					return true
 				}
@@ -229,8 +245,8 @@ private final class FakeSystem: Sendable {
 		ownsSetting: Bool = false,
 		pmsetFailures: Int = 0,
 		recordingFails: Bool = false,
+		refusesSleep: Bool = false,
 		sleepDisabled: Bool = false,
-		sleepRefusals: Int = 0,
 	) {
 		state = Mutex(
 			State(
@@ -240,15 +256,23 @@ private final class FakeSystem: Sendable {
 				ownsSetting: ownsSetting,
 				pmsetFailures: pmsetFailures,
 				recordingFails: recordingFails,
+				refusesSleep: refusesSleep,
 				requestedSleepDisabled: sleepDisabled,
 				sleepDisabled: sleepDisabled,
-				sleepRefusals: sleepRefusals,
 			),
 		)
 	}
 
+	func allowSleep() {
+		state.withLock { $0.refusesSleep = false }
+	}
+
 	func closeLid() {
 		state.withLock { $0.isLidClosed = true }
+	}
+
+	func openLid() {
+		state.withLock { $0.isLidClosed = false }
 	}
 
 	func unplug() {
