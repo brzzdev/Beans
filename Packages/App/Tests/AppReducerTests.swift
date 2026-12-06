@@ -3,6 +3,7 @@ import ComposableArchitecture
 import DependenciesTestSupport
 import DepLidClosedOverride
 import DepNSApp
+import DepNSEvent
 import DepPowerAssertion
 import DepPowerSource
 import DepSMAppService
@@ -23,6 +24,15 @@ struct AppReducerTests {
 		func get() -> Int {
 			value.withLock { $0 }
 		}
+	}
+
+	struct MiddleClick: CustomTestStringConvertible {
+		/// The helper's reply, or `nil` when the click sends no request.
+		let expectedOverrideState: OverrideState?
+		var isRequestPending = false
+		let lidClosedOverride: OverrideState
+		let powerSource: PowerSource
+		let testDescription: String
 	}
 
 	private let activateCount = Counter()
@@ -336,8 +346,11 @@ struct AppReducerTests {
 			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
 		}
 
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.activation = .indefinite
 			$0.activationEndsWithLidClosedOverride = true
 			$0.lidClosedOverride = .on
@@ -365,8 +378,11 @@ struct AppReducerTests {
 			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
 		}
 
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .on
 		}
 
@@ -394,8 +410,11 @@ struct AppReducerTests {
 		}
 		store.state.$deactivateOnLowBattery.withLock { $0 = true }
 
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.activation = .indefinite
 			$0.activationEndsWithLidClosedOverride = true
 			$0.lidClosedOverride = .on
@@ -424,8 +443,11 @@ struct AppReducerTests {
 			$0.lidClosedOverride.renewLease = { .on }
 		}
 
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.activation = .indefinite
 			$0.activationEndsWithLidClosedOverride = true
 			$0.lidClosedOverride = .on
@@ -434,8 +456,10 @@ struct AppReducerTests {
 		await store.send(.view(.setLidClosedOverride(false))) {
 			$0.activation = .inactive
 			$0.activationEndsWithLidClosedOverride = false
+			$0.isLidClosedOverrideRequestPending = true
 		}
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .off(nil)
 		}
 
@@ -461,16 +485,21 @@ struct AppReducerTests {
 		await store.send(.view(.activateForDuration(.seconds(10)))) {
 			$0.activation = .timed(.seconds(10))
 		}
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .on
 		}
 
 		await clock.advance(by: .seconds(10))
 		await store.receive(\.timerFinished) {
 			$0.activation = .inactive
+			$0.isLidClosedOverrideRequestPending = true
 		}
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .off(nil)
 		}
 
@@ -486,8 +515,11 @@ struct AppReducerTests {
 			$0.lidClosedOverride.helperStatus = { .requiresApproval }
 		}
 
-		await store.send(.view(.setLidClosedOverride(true)))
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
 		await store.receive(\.lidClosedOverrideUpdated, .off(.appDisconnected)) {
+			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .off(.appDisconnected)
 		}
 		await store.receive(\.helperStatusUpdated, .requiresApproval) {
@@ -508,8 +540,69 @@ struct AppReducerTests {
 		await store.send(.view(.setup)) {
 			$0.hasLid = true
 			$0.helperStatus = .enabled
+			$0.isLidClosedOverrideRequestPending = true
 		}
-		await store.receive(\.lidClosedOverrideUpdated, .off(nil))
+		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.isLidClosedOverrideRequestPending = false
+		}
+	}
+
+	@Test(arguments: [
+		MiddleClick(
+			expectedOverrideState: .on,
+			lidClosedOverride: .off(nil),
+			powerSource: .ac,
+			testDescription: "off arms",
+		),
+		MiddleClick(
+			expectedOverrideState: .off(nil),
+			lidClosedOverride: .on,
+			powerSource: .battery,
+			testDescription: "on disarms, even on battery",
+		),
+		MiddleClick(
+			expectedOverrideState: nil,
+			lidClosedOverride: .off(nil),
+			powerSource: .battery,
+			testDescription: "on battery is ignored",
+		),
+		MiddleClick(
+			expectedOverrideState: nil,
+			isRequestPending: true,
+			lidClosedOverride: .off(nil),
+			powerSource: .ac,
+			testDescription: "a pending request is ignored",
+		),
+	])
+	func `a middle click toggles the override when the menu toggle could`(
+		_ click: MiddleClick,
+	) async {
+		let state = AppReducer.State(
+			activation: .indefinite,
+			hasLid: true,
+			helperStatus: .enabled,
+			isLidClosedOverrideRequestPending: click.isRequestPending,
+			lidClosedOverride: click.lidClosedOverride,
+			powerSource: click.powerSource,
+		)
+		let store = makeStore(state: state) {
+			$0.continuousClock = TestClock()
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.disarm = { .off(nil) }
+		}
+
+		guard let expectedOverrideState = click.expectedOverrideState else {
+			await store.send(.statusItemMiddleClicked)
+			return
+		}
+		await store.send(.statusItemMiddleClicked) {
+			$0.isLidClosedOverrideRequestPending = true
+		}
+		await store.receive(\.lidClosedOverrideUpdated, expectedOverrideState) {
+			$0.isLidClosedOverrideRequestPending = false
+			$0.lidClosedOverride = expectedOverrideState
+		}
+		await store.skipInFlightEffects(strict: false)
 	}
 
 	@Test
@@ -563,6 +656,7 @@ struct AppReducerTests {
 				deactivate: { deactivateCount.increment() },
 			)
 			$0.lidClosedOverride.hasLid = { false }
+			$0.nsEvent.statusItemMiddleClicks = { .finished }
 			withDependencies(&$0)
 		}
 	}
