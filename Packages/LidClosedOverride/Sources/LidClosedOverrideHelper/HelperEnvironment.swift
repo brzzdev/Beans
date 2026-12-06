@@ -29,9 +29,9 @@ struct HelperEnvironment {
 
 extension HelperEnvironment {
 	static let live = Self(
-		clamshellCausesSleep: { RootDomain.bool(kAppleClamshellCausesSleepKey) ?? false },
-		isLidClosed: { RootDomain.bool(kAppleClamshellStateKey) ?? false },
-		isSleepDisabled: { RootDomain.bool(sleepDisabledKey) },
+		clamshellCausesSleep: { RootDomain.boolProperty(kAppleClamshellCausesSleepKey) ?? false },
+		isLidClosed: { RootDomain.boolProperty(kAppleClamshellStateKey) ?? false },
+		isSleepDisabled: { RootDomain.boolProperty(sleepDisabledKey) },
 		now: { ContinuousClock.now },
 		ownsSetting: {
 			FileManager.default.fileExists(atPath: ownershipMarker.path(percentEncoded: false))

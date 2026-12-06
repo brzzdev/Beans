@@ -41,7 +41,7 @@ extension LidClosedOverrideClient: DependencyKey {
 	public static let liveValue = Self(
 		arm: { try await HelperConnection.shared.send(.arm) },
 		disarm: { try await HelperConnection.shared.send(.disarm) },
-		hasLid: { RootDomain.bool(kAppleClamshellStateKey) != nil },
+		hasLid: { RootDomain.boolProperty(kAppleClamshellStateKey) != nil },
 		helperStatus: {
 			switch daemon.status {
 			case .enabled: .enabled
