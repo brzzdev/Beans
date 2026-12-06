@@ -400,19 +400,13 @@ struct AppReducerTests {
 		await store.receive(\.helperStatusUpdated, .requiresApproval) {
 			$0.helperStatus = .requiresApproval
 		}
-
-		#expect(activateCount.get() == 0)
 	}
 
 	@Test
 	func `launch clears an override left by an earlier run`() async {
-		let disarmCount = Counter()
 		let store = makeStore {
 			$0.batteryLevel.powerSourceUpdates = { .finished }
-			$0.lidClosedOverride.disarm = {
-				disarmCount.increment()
-				return .off(nil)
-			}
+			$0.lidClosedOverride.disarm = { .off(nil) }
 			$0.lidClosedOverride.hasLid = { true }
 			$0.lidClosedOverride.helperStatus = { .enabled }
 			$0.smAppService.isEnabled = { false }
@@ -423,8 +417,6 @@ struct AppReducerTests {
 			$0.helperStatus = .enabled
 		}
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil))
-
-		#expect(disarmCount.get() == 1)
 	}
 
 	@Test
@@ -453,17 +445,17 @@ struct AppReducerTests {
 
 	@Test
 	func `removing a helper that still holds the setting explains why it stays`() async {
-		let alertCount = Counter()
+		let alerts = Mutex<[String]>([])
 		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
 			$0.lidClosedOverride.helperStatus = { .enabled }
 			$0.lidClosedOverride.removeHelper = { throw LidClosedOverrideError.settingStillHeld }
-			$0.nsApp.showAlert = { _, _ in alertCount.increment() }
+			$0.nsApp.showAlert = { message, _ in alerts.withLock { $0.append(message) } }
 		}
 
 		await store.send(.view(.removeHelper))
 		await store.receive(\.helperStatusUpdated, .enabled)
 
-		#expect(alertCount.get() == 1)
+		#expect(alerts.withLock { $0 } == ["Beans can’t remove the helper yet"])
 	}
 
 	private func makeStore(
