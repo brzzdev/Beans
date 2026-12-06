@@ -3,14 +3,14 @@
 import PackageDescription
 
 let package = Package(
-	name: "DepBatteryLevel",
+	name: "DepPowerSource",
 	platforms: [
 		.macOS(.v26),
 	],
 	products: [
 		.library(
-			name: "DepBatteryLevel",
-			targets: ["DepBatteryLevel"],
+			name: "DepPowerSource",
+			targets: ["DepPowerSource"],
 		),
 	],
 	dependencies: [
@@ -22,7 +22,7 @@ let package = Package(
 	],
 	targets: [
 		.target(
-			name: "DepBatteryLevel",
+			name: "DepPowerSource",
 			dependencies: [
 				.product(name: "Dependencies", package: "swift-dependencies"),
 				.product(name: "DependenciesMacros", package: "swift-dependencies"),

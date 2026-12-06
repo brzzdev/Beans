@@ -5,22 +5,22 @@ public import LidClosedOverride
 import Synchronization
 
 extension DependencyValues {
-	public var batteryLevel: BatteryLevelClient {
-		get { self[BatteryLevelClient.self] }
-		set { self[BatteryLevelClient.self] = newValue }
+	public var powerSource: PowerSourceClient {
+		get { self[PowerSourceClient.self] }
+		set { self[PowerSourceClient.self] = newValue }
 	}
 }
 
 @DependencyClient
-public struct BatteryLevelClient: Sendable {
-	public var powerSourceUpdates: @Sendable () -> AsyncStream<PowerSource> = { .finished }
-	public var updates: @Sendable () -> AsyncStream<Int> = { .finished }
+public struct PowerSourceClient: Sendable {
+	public var batteryLevelUpdates: @Sendable () -> AsyncStream<Int> = { .finished }
+	public var updates: @Sendable () -> AsyncStream<PowerSource> = { .finished }
 }
 
-extension BatteryLevelClient: DependencyKey {
+extension PowerSourceClient: DependencyKey {
 	public static let liveValue = Self(
-		powerSourceUpdates: { powerSourceChanges { PowerSource.current } },
-		updates: { powerSourceChanges(currentBatteryLevel) },
+		batteryLevelUpdates: { powerSourceChanges(currentBatteryLevel) },
+		updates: { powerSourceChanges { PowerSource.current } },
 	)
 
 	public static let testValue = Self()

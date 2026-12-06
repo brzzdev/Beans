@@ -1,8 +1,8 @@
 public import ComposableArchitecture
-import DepBatteryLevel
 public import DepLidClosedOverride
 import DepNSApp
 import DepPowerAssertion
+import DepPowerSource
 import DepSMAppService
 public import LidClosedOverride
 import OSLog
@@ -100,11 +100,11 @@ public struct AppReducer: Reducer, Sendable {
 	/// when "deactivate on low battery" is enabled.
 	private static let lowBatteryThreshold = 10
 
-	@Dependency(\.batteryLevel) var batteryLevel
 	@Dependency(\.continuousClock) var clock
 	@Dependency(\.lidClosedOverride) var lidClosedOverride
 	@Dependency(\.nsApp) var nsApp
 	@Dependency(\.powerAssertion) var powerAssertion
+	@Dependency(\.powerSource) var powerSource
 	@Dependency(\.smAppService) var smAppService
 
 	public var body: some ReducerOf<Self> {
@@ -242,7 +242,7 @@ public struct AppReducer: Reducer, Sendable {
 	private func monitorEffect(state: State) -> Effect<Action> {
 		if state.deactivateOnLowBattery, state.isActive {
 			return .run { send in
-				for await level in batteryLevel.updates() {
+				for await level in powerSource.batteryLevelUpdates() {
 					await send(.batteryLevelUpdated(level))
 				}
 			}
@@ -259,8 +259,8 @@ public struct AppReducer: Reducer, Sendable {
 		}
 		state.helperStatus = lidClosedOverride.helperStatus()
 		let powerSourceMonitor = Effect<Action>.run { send in
-			for await powerSource in batteryLevel.powerSourceUpdates() {
-				await send(.powerSourceUpdated(powerSource))
+			for await source in powerSource.updates() {
+				await send(.powerSourceUpdated(source))
 			}
 		}
 		.cancellable(id: CancelID.powerSourceMonitor, cancelInFlight: true)

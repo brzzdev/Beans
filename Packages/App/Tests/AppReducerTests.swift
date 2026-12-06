@@ -1,10 +1,10 @@
 @testable import App
 import ComposableArchitecture
-import DepBatteryLevel
 import DependenciesTestSupport
 import DepLidClosedOverride
 import DepNSApp
 import DepPowerAssertion
+import DepPowerSource
 import DepSMAppService
 import LidClosedOverride
 import Synchronization
@@ -405,7 +405,7 @@ struct AppReducerTests {
 	@Test
 	func `launch clears an override left by an earlier run`() async {
 		let store = makeStore {
-			$0.batteryLevel.powerSourceUpdates = { .finished }
+			$0.powerSource.updates = { .finished }
 			$0.lidClosedOverride.disarm = { .off(nil) }
 			$0.lidClosedOverride.hasLid = { true }
 			$0.lidClosedOverride.helperStatus = { .enabled }
