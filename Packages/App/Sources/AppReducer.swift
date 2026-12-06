@@ -90,9 +90,8 @@ public struct AppReducer: Reducer, Sendable {
 		case timer
 	}
 
-	/// How long to keep checking whether the helper was approved after opening System Settings.
-	private static let helperApprovalPolls = 300
 	private static let helperApprovalPollInterval = Duration.seconds(1)
+	private static let helperApprovalPolls = 300
 
 	/// Well inside the helper's lease, so one late renewal doesn't end the override.
 	private static let leaseRenewalInterval = OverridePolicy.leaseDuration / 4
@@ -124,7 +123,11 @@ public struct AppReducer: Reducer, Sendable {
 
 			case let .lidClosedOverrideUpdated(overrideState):
 				state.lidClosedOverride = overrideState
-				return .none
+				// Only once the helper holds the override, so a refused arm leaves nothing running.
+				guard overrideState == .on, !state.isActive else {
+					return .none
+				}
+				return activate(state: &state, .indefinite)
 
 			case let .powerSourceUpdated(powerSource):
 				state.powerSource = powerSource
@@ -199,10 +202,7 @@ public struct AppReducer: Reducer, Sendable {
 
 			case .view(.setLidClosedOverride(true)):
 				logger.info("Turning the lid-closed override on")
-				guard !state.isActive else {
-					return armEffect()
-				}
-				return .merge(activate(state: &state, .indefinite), armEffect())
+				return armEffect()
 			}
 		}
 	}
@@ -270,7 +270,6 @@ public struct AppReducer: Reducer, Sendable {
 		return .merge(powerSourceMonitor, disarmEffect())
 	}
 
-	/// Arms the override, then renews its lease until the helper reports it off.
 	private func armEffect() -> Effect<Action> {
 		.run { send in
 			var overrideState = try await lidClosedOverride.arm()
@@ -296,9 +295,11 @@ public struct AppReducer: Reducer, Sendable {
 	}
 
 	/// A failed request drops the app's session, and the helper ends the override when it does.
+	/// The request may have failed because the helper's approval was revoked.
 	private func helperRequestFailed(_ error: any Error, send: Send<Action>) async {
 		logger.error("Lid-closed override request failed: \(error)")
 		await send(.lidClosedOverrideUpdated(.off(.appDisconnected)))
+		await send(.helperStatusUpdated(lidClosedOverride.helperStatus()))
 	}
 
 	private func allowHelperEffect() -> Effect<Action> {

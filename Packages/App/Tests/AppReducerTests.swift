@@ -330,22 +330,19 @@ struct AppReducerTests {
 	@Test
 	func `turning the override on activates and renews its lease until the helper ends it`() async {
 		let clock = TestClock()
-		let renewals = Mutex<[OverrideState]>([.on, .off(.lidOpened)])
-		let store = makeStore(state: AppReducer.State(helperStatus: .enabled, powerSource: .ac)) {
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
 			$0.continuousClock = clock
 			$0.lidClosedOverride.arm = { .on }
-			$0.lidClosedOverride.renewLease = { renewals.withLock { $0.removeFirst() } }
+			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
 		}
 
-		await store.send(.view(.setLidClosedOverride(true))) {
-			$0.activation = .indefinite
-		}
+		await store.send(.view(.setLidClosedOverride(true)))
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.activation = .indefinite
 			$0.lidClosedOverride = .on
 		}
 
 		await clock.advance(by: OverridePolicy.leaseDuration / 2)
-		await store.receive(\.lidClosedOverrideUpdated, .on)
 		await store.receive(\.lidClosedOverrideUpdated, .off(.lidOpened)) {
 			$0.lidClosedOverride = .off(.lidOpened)
 		}
@@ -358,7 +355,7 @@ struct AppReducerTests {
 	func `ending the activation turns the override off and stops renewing its lease`() async {
 		let clock = TestClock()
 		let disarmCount = Counter()
-		let store = makeStore(state: AppReducer.State(helperStatus: .enabled, powerSource: .ac)) {
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
 			$0.continuousClock = clock
 			$0.lidClosedOverride.arm = { .on }
 			$0.lidClosedOverride.disarm = {
@@ -386,6 +383,25 @@ struct AppReducerTests {
 
 		await clock.advance(by: OverridePolicy.leaseDuration)
 		#expect(disarmCount.get() == 1)
+	}
+
+	@Test
+	func `a failed arm starts no activation and rechecks the helper's approval`() async {
+		struct HelperUnreachable: Error {}
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
+			$0.lidClosedOverride.arm = { throw HelperUnreachable() }
+			$0.lidClosedOverride.helperStatus = { .requiresApproval }
+		}
+
+		await store.send(.view(.setLidClosedOverride(true)))
+		await store.receive(\.lidClosedOverrideUpdated, .off(.appDisconnected)) {
+			$0.lidClosedOverride = .off(.appDisconnected)
+		}
+		await store.receive(\.helperStatusUpdated, .requiresApproval) {
+			$0.helperStatus = .requiresApproval
+		}
+
+		#expect(activateCount.get() == 0)
 	}
 
 	@Test
