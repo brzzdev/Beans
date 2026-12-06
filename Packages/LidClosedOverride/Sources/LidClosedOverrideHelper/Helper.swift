@@ -5,7 +5,7 @@ import OSLog
 import Synchronization
 import XPC
 
-private let logger = Logger(subsystem: "com.brzzdev.Beans", category: "Helper")
+let logger = Logger(subsystem: "com.brzzdev.Beans", category: "Helper")
 
 /// The root launch daemon that holds `SleepDisabled` for a **lid-closed override**.
 public enum Helper {

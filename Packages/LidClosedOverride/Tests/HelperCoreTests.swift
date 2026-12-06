@@ -8,14 +8,39 @@ struct HelperCoreTests {
 	private let session = UUID()
 
 	@Test
-	func `a setting left by a crash is cleared at start without sleeping`() {
+	func `a setting left by a crash is cleared at start, sleeping a shut Mac`() {
 		let system = FakeSystem(isLidClosed: true, ownsSetting: true, sleepDisabled: true)
 		var core = HelperCore(environment: system.environment)
 
 		core.start()
 
-		#expect(system.events == [.pmset(sleepDisabled: false)])
+		#expect(system.events == [.pmset(sleepDisabled: false), .sleep])
 		#expect(!system.ownsSetting)
+	}
+
+	@Test
+	func `a docked Mac with its lid shut is not put to sleep`() {
+		let system = FakeSystem(
+			isDocked: true,
+			isLidClosed: true,
+			ownsSetting: true,
+			sleepDisabled: true,
+		)
+		var core = HelperCore(environment: system.environment)
+
+		core.start()
+
+		#expect(system.events == [.pmset(sleepDisabled: false)])
+	}
+
+	@Test
+	func `the setting is not made when its ownership cannot be recorded`() {
+		let system = FakeSystem(recordingFails: true)
+		var core = HelperCore(environment: system.environment)
+
+		#expect(core.handle(.arm, from: session) == .off(.sleepSettingFailed))
+
+		#expect(system.events.isEmpty)
 	}
 
 	@Test
@@ -75,11 +100,13 @@ private final class FakeSystem: Sendable {
 
 	private struct State {
 		var events: [Event] = []
+		var isDocked: Bool
 		var isLidClosed: Bool
 		var kernelLag: Int
 		var ownsSetting: Bool
 		var pendingReads = 0
 		var powerSource = PowerSource.ac
+		var recordingFails: Bool
 		var requestedSleepDisabled: Bool
 		var sleepDisabled: Bool
 	}
@@ -111,6 +138,9 @@ private final class FakeSystem: Sendable {
 					return state.sleepDisabled
 				}
 			},
+			lidClosureCausesSleep: {
+				self.state.withLock { $0.isLidClosed && !$0.isDocked }
+			},
 			now: { ContinuousClock.now },
 			ownsSetting: { self.ownsSetting },
 			powerSource: { self.state.withLock(\.powerSource) },
@@ -122,7 +152,13 @@ private final class FakeSystem: Sendable {
 				}
 				return true
 			},
-			setOwnsSetting: { owns in self.state.withLock { $0.ownsSetting = owns } },
+			setOwnsSetting: { owns in
+				self.state.withLock { state in
+					guard !state.recordingFails else { return false }
+					state.ownsSetting = owns
+					return true
+				}
+			},
 			sleepSystem: {
 				self.state.withLock { state in
 					guard !state.sleepDisabled else { return false }
@@ -138,16 +174,20 @@ private final class FakeSystem: Sendable {
 	/// `kernelLag` is how many reads report the old value after `pmset` runs. `sleepSystem`
 	/// refuses while the kernel still reports sleep disabled, as the real kernel does.
 	init(
+		isDocked: Bool = false,
 		isLidClosed: Bool = false,
 		kernelLag: Int = 0,
 		ownsSetting: Bool = false,
+		recordingFails: Bool = false,
 		sleepDisabled: Bool = false,
 	) {
 		state = Mutex(
 			State(
+				isDocked: isDocked,
 				isLidClosed: isLidClosed,
 				kernelLag: kernelLag,
 				ownsSetting: ownsSetting,
+				recordingFails: recordingFails,
 				requestedSleepDisabled: sleepDisabled,
 				sleepDisabled: sleepDisabled,
 			),

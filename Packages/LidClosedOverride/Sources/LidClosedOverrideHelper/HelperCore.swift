@@ -2,8 +2,6 @@ import Foundation
 import LidClosedOverride
 import OSLog
 
-private let logger = Logger(subsystem: "com.brzzdev.Beans", category: "Helper")
-
 /// The helper daemon's state and decisions. Every call runs on the daemon's one queue.
 ///
 /// `SleepDisabled` survives this process, so whether the helper set it is kept on disk:
@@ -16,11 +14,12 @@ struct HelperCore {
 
 	private static let applyAttempts = 50
 	private static let applyPollInterval = Duration.milliseconds(100)
+	private static let shutdownAttempts = 3
 	private static let sleepAttempts = 3
 	private static let sleepRetryInterval = Duration.seconds(1)
 
-	private let environment: HelperEnvironment
 	private var armed: Armed?
+	private let environment: HelperEnvironment
 	private var lastEndReason: EndReason?
 	private var ownsSetting: Bool
 
@@ -34,7 +33,7 @@ struct HelperCore {
 	}
 
 	mutating func start() {
-		releaseSetting(sleepIfLidClosed: false)
+		releaseSetting(sleepIfLidClosed: true)
 	}
 
 	mutating func handle(_ request: HelperRequest, from session: UUID) -> OverrideState {
@@ -60,20 +59,23 @@ struct HelperCore {
 	}
 
 	mutating func tick() {
-		guard var current = armed else {
+		guard armed != nil else {
 			releaseSetting(sleepIfLidClosed: true)
 			return
 		}
-		let reason = current.policy.endReason(for: environment.readings(), now: environment.now())
-		armed = current
-		if let reason {
+		let readings = environment.readings()
+		let now = environment.now()
+		if let reason = armed?.policy.endReason(for: readings, now: now) {
 			end(reason: reason)
 		}
 	}
 
+	/// Doesn't sleep: launchd also sends SIGTERM when the Mac shuts down or restarts.
 	mutating func shutdown() {
 		armed = nil
-		releaseSetting(sleepIfLidClosed: false)
+		for _ in 0 ..< Self.shutdownAttempts where ownsSetting {
+			releaseSetting(sleepIfLidClosed: false)
+		}
 	}
 
 	private mutating func arm(from session: UUID) {
@@ -82,8 +84,11 @@ struct HelperCore {
 			return
 		}
 		if environment.isSleepDisabled() != true {
+			guard environment.setOwnsSetting(true) else {
+				end(reason: .sleepSettingFailed)
+				return
+			}
 			ownsSetting = true
-			environment.setOwnsSetting(true)
 			guard apply(sleepDisabled: true) else {
 				end(reason: .sleepSettingFailed)
 				return
@@ -111,8 +116,8 @@ struct HelperCore {
 			return
 		}
 		ownsSetting = false
-		environment.setOwnsSetting(false)
-		guard sleepIfLidClosed, environment.readings().isLidClosed else { return }
+		_ = environment.setOwnsSetting(false)
+		guard sleepIfLidClosed, environment.lidClosureCausesSleep() else { return }
 		sleepNow()
 	}
 

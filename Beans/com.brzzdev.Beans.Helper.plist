@@ -8,6 +8,8 @@
 	</array>
 	<key>BundleProgram</key>
 	<string>Contents/MacOS/BeansHelper</string>
+	<key>KeepAlive</key>
+	<true/>
 	<key>Label</key>
 	<string>com.brzzdev.Beans.Helper</string>
 	<key>MachServices</key>

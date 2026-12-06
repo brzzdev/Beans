@@ -26,7 +26,7 @@ public struct LidClosedOverrideClient: Sendable {
 	public var helperStatus: @Sendable () -> HelperStatus = { .notRegistered }
 	public var openHelperSettings: @Sendable () -> Void
 	public var registerHelper: @Sendable () throws -> Void
-	/// Clears any setting the helper holds before unregistering it.
+	/// Unregistering stops the helper for good, so a running helper must clear its setting first.
 	public var removeHelper: @Sendable () async throws -> Void
 	public var renewLease: @Sendable () async throws -> OverrideState
 }
@@ -46,7 +46,9 @@ extension LidClosedOverrideClient: DependencyKey {
 		openHelperSettings: { SMAppService.openSystemSettingsLoginItems() },
 		registerHelper: { try daemon.register() },
 		removeHelper: {
-			_ = try? await HelperConnection.shared.send(.disarm)
+			if daemon.status == .enabled {
+				_ = try await HelperConnection.shared.send(.disarm)
+			}
 			try await daemon.unregister()
 		},
 		renewLease: { try await HelperConnection.shared.send(.renewLease) },

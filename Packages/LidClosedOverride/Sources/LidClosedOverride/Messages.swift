@@ -1,6 +1,6 @@
 public enum HelperRequest: Codable, Sendable {
 	case arm
-	/// Also clears a setting left behind by an earlier crash, so the app sends it at launch.
+	/// Also clears a setting left behind by an earlier crash.
 	case disarm
 	case renewLease
 }

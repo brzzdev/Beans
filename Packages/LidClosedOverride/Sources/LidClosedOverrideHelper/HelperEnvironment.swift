@@ -4,19 +4,20 @@ import IOKit.pwr_mgt
 import LidClosedOverride
 import OSLog
 
-private let logger = Logger(subsystem: "com.brzzdev.Beans", category: "Helper")
-
 /// The helper's I/O, at the lowest seam each one has.
 struct HelperEnvironment {
 	var isLidClosed: @Sendable () -> Bool
 	/// `nil` when the root power domain can't be read.
 	var isSleepDisabled: @Sendable () -> Bool?
+	/// Whether macOS sleeps for the lid being shut: false when docked to an external display.
+	var lidClosureCausesSleep: @Sendable () -> Bool
 	var now: @Sendable () -> ContinuousClock.Instant
 	var ownsSetting: @Sendable () -> Bool
 	var powerSource: @Sendable () -> PowerSource
 	/// Whether `pmset` exited cleanly.
 	var runPMSet: @Sendable (_ sleepDisabled: Bool) -> Bool
-	var setOwnsSetting: @Sendable (Bool) -> Void
+	/// Whether the record was written.
+	var setOwnsSetting: @Sendable (Bool) -> Bool
 	/// Whether the kernel accepted the request.
 	var sleepSystem: @Sendable () -> Bool
 	var thermalState: @Sendable () -> ProcessInfo.ThermalState
@@ -29,25 +30,17 @@ struct HelperEnvironment {
 
 extension HelperEnvironment {
 	static let live = Self(
-		isLidClosed: { rootDomainProperty("AppleClamshellState") ?? false },
-		isSleepDisabled: { rootDomainProperty("SleepDisabled") },
+		isLidClosed: { rootDomainProperty(kAppleClamshellStateKey) ?? false },
+		isSleepDisabled: { rootDomainProperty(sleepDisabledKey) },
+		lidClosureCausesSleep: {
+			rootDomainProperty(kAppleClamshellStateKey) == true
+				&& rootDomainProperty(kAppleClamshellCausesSleepKey) == true
+		},
 		now: { ContinuousClock.now },
 		ownsSetting: {
 			FileManager.default.fileExists(atPath: ownershipMarker.path(percentEncoded: false))
 		},
-		powerSource: {
-			guard
-				let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-				let type = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue()
-			else {
-				return .unknown
-			}
-			switch type as String {
-			case kIOPMACPowerKey: return .ac
-			case kIOPMBatteryPowerKey: return .battery
-			default: return .unknown
-			}
-		},
+		powerSource: { internalBatteryPowerSource() },
 		runPMSet: { sleepDisabled in
 			let process = Process()
 			process.executableURL = URL(filePath: "/usr/bin/pmset")
@@ -73,8 +66,10 @@ extension HelperEnvironment {
 				} else if fileManager.fileExists(atPath: ownershipMarker.path(percentEncoded: false)) {
 					try fileManager.removeItem(at: ownershipMarker)
 				}
+				return true
 			} catch {
 				logger.error("Failed to record ownership of SleepDisabled: \(error)")
+				return false
 			}
 		},
 		sleepSystem: {
@@ -89,6 +84,30 @@ extension HelperEnvironment {
 	private static let ownershipMarker = URL(
 		filePath: "/Library/Application Support/com.brzzdev.Beans.Helper/owns-sleep-disabled",
 	)
+
+	/// The kernel's own key; IOKit publishes no constant for it.
+	private static let sleepDisabledKey = "SleepDisabled"
+
+	/// `IOPSGetProvidingPowerSourceType` answers "AC Power" when its own lookup fails, so read the
+	/// internal battery's state, which is simply missing on failure.
+	private static func internalBatteryPowerSource() -> PowerSource {
+		guard
+			let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+			let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef]
+		else {
+			return .unknown
+		}
+		let battery = sources.lazy
+			.compactMap {
+				IOPSGetPowerSourceDescription(snapshot, $0)?.takeUnretainedValue() as? [String: Any]
+			}
+			.first { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }
+		switch battery?[kIOPSPowerSourceStateKey] as? String {
+		case kIOPSACPowerValue: return .ac
+		case kIOPSBatteryPowerValue: return .battery
+		default: return .unknown
+		}
+	}
 
 	private static func rootDomainProperty(_ key: String) -> Bool? {
 		let rootDomain = IOServiceGetMatchingService(
