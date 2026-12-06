@@ -264,10 +264,7 @@ public struct AppReducer: Reducer, Sendable {
 			}
 		}
 		.cancellable(id: CancelID.powerSourceMonitor, cancelInFlight: true)
-		guard state.helperStatus == .enabled else {
-			return powerSourceMonitor
-		}
-		return .merge(powerSourceMonitor, disarmEffect())
+		return .merge(powerSourceMonitor, state.helperStatus == .enabled ? disarmEffect() : .none)
 	}
 
 	private func armEffect() -> Effect<Action> {
@@ -294,8 +291,7 @@ public struct AppReducer: Reducer, Sendable {
 		.cancellable(id: CancelID.lidClosedOverride, cancelInFlight: true)
 	}
 
-	/// A failed request drops the app's session, and the helper ends the override when it does.
-	/// The request may have failed because the helper's approval was revoked.
+	/// The failure dropped the session, which ends the override, and may mean approval was revoked.
 	private func helperRequestFailed(_ error: any Error, send: Send<Action>) async {
 		logger.error("Lid-closed override request failed: \(error)")
 		await send(.lidClosedOverrideUpdated(.off(.appDisconnected)))
@@ -340,6 +336,7 @@ public struct AppReducer: Reducer, Sendable {
 				)
 			} catch {
 				logger.error("Failed to remove the helper: \(error)")
+				await nsApp.showAlert("Beans couldn’t remove the helper", error.localizedDescription)
 			}
 			await send(.helperStatusUpdated(lidClosedOverride.helperStatus()))
 		}

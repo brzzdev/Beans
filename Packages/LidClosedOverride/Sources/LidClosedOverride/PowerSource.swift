@@ -1,6 +1,6 @@
 import IOKit.ps
 
-public enum PowerSource: Equatable, Sendable {
+public enum PowerSource: Sendable {
 	case ac
 	case battery
 	case unknown
