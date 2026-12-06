@@ -379,6 +379,38 @@ struct AppReducerTests {
 	}
 
 	@Test
+	func `a low battery doesn't end the override while it charges`() async {
+		let clock = TestClock()
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
+			$0.powerSource.batteryLevelUpdates = {
+				AsyncStream {
+					$0.yield(8)
+					$0.finish()
+				}
+			}
+		}
+		store.state.$deactivateOnLowBattery.withLock { $0 = true }
+
+		await store.send(.view(.setLidClosedOverride(true)))
+		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.activation = .indefinite
+			$0.activationEndsWithLidClosedOverride = true
+			$0.lidClosedOverride = .on
+		}
+		await store.receive(\.batteryLevelUpdated, 8)
+
+		await clock.advance(by: OverridePolicy.leaseDuration / 2)
+		await store.receive(\.lidClosedOverrideUpdated, .off(.lidOpened)) {
+			$0.activation = .inactive
+			$0.activationEndsWithLidClosedOverride = false
+			$0.lidClosedOverride = .off(.lidOpened)
+		}
+	}
+
+	@Test
 	func `turning the override off ends the activation it started`() async {
 		let clock = TestClock()
 		let disarmCount = Counter()
@@ -466,10 +498,10 @@ struct AppReducerTests {
 	@Test
 	func `launch clears an override left by an earlier run`() async {
 		let store = makeStore {
-			$0.powerSource.updates = { .finished }
 			$0.lidClosedOverride.disarm = { .off(nil) }
 			$0.lidClosedOverride.hasLid = { true }
 			$0.lidClosedOverride.helperStatus = { .enabled }
+			$0.powerSource.updates = { .finished }
 			$0.smAppService.isEnabled = { false }
 		}
 

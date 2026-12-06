@@ -114,7 +114,13 @@ public struct AppReducer: Reducer, Sendable {
 		Reduce { state, action in
 			switch action {
 			case let .batteryLevelUpdated(level):
-				if state.isActive, state.deactivateOnLowBattery, level <= Self.lowBatteryThreshold {
+				// The override runs only on power, so a low battery is charging.
+				if
+					state.isActive,
+					state.deactivateOnLowBattery,
+					!state.isLidClosedOverrideOn,
+					level <= Self.lowBatteryThreshold
+				{
 					logger.info("Battery at \(level)%, deactivating")
 					return deactivate(state: &state)
 				}
@@ -127,15 +133,14 @@ public struct AppReducer: Reducer, Sendable {
 			case let .lidClosedOverrideUpdated(overrideState):
 				state.lidClosedOverride = overrideState
 				guard overrideState == .on else {
-					return state.activationEndsWithLidClosedOverride ? endActivation(state: &state) : .none
+					return endActivationStartedByOverride(state: &state)
 				}
 				// Only once the helper holds the override, so a refused arm leaves nothing running.
 				guard !state.isActive else {
 					return .none
 				}
-				let activation = activate(state: &state, .indefinite)
 				state.activationEndsWithLidClosedOverride = true
-				return activation
+				return activate(state: &state, .indefinite)
 
 			case let .powerSourceUpdated(powerSource):
 				state.powerSource = powerSource
@@ -177,7 +182,7 @@ public struct AppReducer: Reducer, Sendable {
 				return .merge(
 					.cancel(id: CancelID.helperApproval),
 					.cancel(id: CancelID.lidClosedOverride),
-					state.activationEndsWithLidClosedOverride ? endActivation(state: &state) : .none,
+					endActivationStartedByOverride(state: &state),
 					removeHelperEffect(),
 				)
 
@@ -207,10 +212,7 @@ public struct AppReducer: Reducer, Sendable {
 
 			case .view(.setLidClosedOverride(false)):
 				logger.info("Turning the lid-closed override off")
-				guard state.activationEndsWithLidClosedOverride else {
-					return disarmEffect()
-				}
-				return deactivate(state: &state)
+				return .merge(endActivationStartedByOverride(state: &state), disarmEffect())
 
 			case .view(.setLidClosedOverride(true)):
 				logger.info("Turning the lid-closed override on")
@@ -235,6 +237,10 @@ public struct AppReducer: Reducer, Sendable {
 			endActivation(state: &state),
 			state.helperStatus == .enabled ? disarmEffect() : .none,
 		)
+	}
+
+	private func endActivationStartedByOverride(state: inout State) -> Effect<Action> {
+		state.activationEndsWithLidClosedOverride ? endActivation(state: &state) : .none
 	}
 
 	/// Leaves the override alone, for when it has already ended.
