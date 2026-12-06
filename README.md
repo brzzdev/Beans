@@ -43,7 +43,7 @@ The override lasts for one lid close. The helper ends it, then sleeps the Mac if
 - Beans quits, crashes, or stops responding
 - you turn the option off or deactivate Beans
 
-Beans never restores the override on relaunch. Remove Helper in the menu unregisters the helper.
+If turning the option on also started keeping the display awake, that stops with the override. Beans never restores the override on relaunch. Remove Helper in the menu unregisters the helper.
 
 ## License
 

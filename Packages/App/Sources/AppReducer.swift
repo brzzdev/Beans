@@ -22,6 +22,9 @@ public struct AppReducer: Reducer, Sendable {
 		public var lidClosedOverride: OverrideState = .off(nil)
 		public var powerSource: PowerSource = .unknown
 
+		/// Whether the **lid-closed override** started the current **Activation**.
+		var activationEndsWithLidClosedOverride = false
+
 		public var isActive: Bool {
 			activation != .inactive
 		}
@@ -123,11 +126,16 @@ public struct AppReducer: Reducer, Sendable {
 
 			case let .lidClosedOverrideUpdated(overrideState):
 				state.lidClosedOverride = overrideState
+				guard overrideState == .on else {
+					return state.activationEndsWithLidClosedOverride ? endActivation(state: &state) : .none
+				}
 				// Only once the helper holds the override, so a refused arm leaves nothing running.
-				guard overrideState == .on, !state.isActive else {
+				guard !state.isActive else {
 					return .none
 				}
-				return activate(state: &state, .indefinite)
+				let activation = activate(state: &state, .indefinite)
+				state.activationEndsWithLidClosedOverride = true
+				return activation
 
 			case let .powerSourceUpdated(powerSource):
 				state.powerSource = powerSource
@@ -169,6 +177,7 @@ public struct AppReducer: Reducer, Sendable {
 				return .merge(
 					.cancel(id: CancelID.helperApproval),
 					.cancel(id: CancelID.lidClosedOverride),
+					state.activationEndsWithLidClosedOverride ? endActivation(state: &state) : .none,
 					removeHelperEffect(),
 				)
 
@@ -198,7 +207,10 @@ public struct AppReducer: Reducer, Sendable {
 
 			case .view(.setLidClosedOverride(false)):
 				logger.info("Turning the lid-closed override off")
-				return disarmEffect()
+				guard state.activationEndsWithLidClosedOverride else {
+					return disarmEffect()
+				}
+				return deactivate(state: &state)
 
 			case .view(.setLidClosedOverride(true)):
 				logger.info("Turning the lid-closed override on")
@@ -219,12 +231,20 @@ public struct AppReducer: Reducer, Sendable {
 	}
 
 	private func deactivate(state: inout State) -> Effect<Action> {
+		.merge(
+			endActivation(state: &state),
+			state.helperStatus == .enabled ? disarmEffect() : .none,
+		)
+	}
+
+	/// Leaves the override alone, for when it has already ended.
+	private func endActivation(state: inout State) -> Effect<Action> {
 		powerAssertion.deactivate()
 		state.activation = .inactive
+		state.activationEndsWithLidClosedOverride = false
 		return .merge(
 			.cancel(id: CancelID.batteryMonitor),
 			.cancel(id: CancelID.timer),
-			state.helperStatus == .enabled ? disarmEffect() : .none,
 		)
 	}
 

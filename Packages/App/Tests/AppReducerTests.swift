@@ -328,7 +328,7 @@ struct AppReducerTests {
 	}
 
 	@Test
-	func `turning the override on activates and renews its lease until the helper ends it`() async {
+	func `turning the override on activates and renews its lease until the helper ends both`() async {
 		let clock = TestClock()
 		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
 			$0.continuousClock = clock
@@ -339,6 +339,34 @@ struct AppReducerTests {
 		await store.send(.view(.setLidClosedOverride(true)))
 		await store.receive(\.lidClosedOverrideUpdated, .on) {
 			$0.activation = .indefinite
+			$0.activationEndsWithLidClosedOverride = true
+			$0.lidClosedOverride = .on
+		}
+
+		await clock.advance(by: OverridePolicy.leaseDuration / 2)
+		await store.receive(\.lidClosedOverrideUpdated, .off(.lidOpened)) {
+			$0.activation = .inactive
+			$0.activationEndsWithLidClosedOverride = false
+			$0.lidClosedOverride = .off(.lidOpened)
+		}
+
+		await clock.advance(by: OverridePolicy.leaseDuration)
+		#expect(activateCount.get() == 1)
+		#expect(deactivateCount.get() == 1)
+	}
+
+	@Test
+	func `an activation started beforehand outlives the override`() async {
+		let clock = TestClock()
+		let state = AppReducer.State(activation: .indefinite, helperStatus: .enabled)
+		let store = makeStore(state: state) {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
+		}
+
+		await store.send(.view(.setLidClosedOverride(true)))
+		await store.receive(\.lidClosedOverrideUpdated, .on) {
 			$0.lidClosedOverride = .on
 		}
 
@@ -347,8 +375,41 @@ struct AppReducerTests {
 			$0.lidClosedOverride = .off(.lidOpened)
 		}
 
+		#expect(deactivateCount.get() == 0)
+	}
+
+	@Test
+	func `turning the override off ends the activation it started`() async {
+		let clock = TestClock()
+		let disarmCount = Counter()
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.disarm = {
+				disarmCount.increment()
+				return .off(nil)
+			}
+			$0.lidClosedOverride.renewLease = { .on }
+		}
+
+		await store.send(.view(.setLidClosedOverride(true)))
+		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.activation = .indefinite
+			$0.activationEndsWithLidClosedOverride = true
+			$0.lidClosedOverride = .on
+		}
+
+		await store.send(.view(.setLidClosedOverride(false))) {
+			$0.activation = .inactive
+			$0.activationEndsWithLidClosedOverride = false
+		}
+		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.lidClosedOverride = .off(nil)
+		}
+
 		await clock.advance(by: OverridePolicy.leaseDuration)
-		#expect(activateCount.get() == 1)
+		#expect(deactivateCount.get() == 1)
+		#expect(disarmCount.get() == 1)
 	}
 
 	@Test
