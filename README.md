@@ -22,7 +22,7 @@ Download the latest release from the [Releases](https://github.com/brzzdev/Beans
 ```bash
 just build    # build
 just test     # run tests
-just install  # archive, notarize, install to /Applications
+just install  # archive, sign with Developer ID, install to /Applications
 ```
 
 Requires Xcode 26+ and [mise](https://mise.jdx.dev). `mise install` provides [just](https://github.com/casey/just) and the rest of the tooling.
