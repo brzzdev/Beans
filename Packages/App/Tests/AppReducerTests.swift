@@ -27,12 +27,13 @@ struct AppReducerTests {
 	}
 
 	struct MiddleClick: CustomTestStringConvertible {
-		let testDescription: String
+		/// The override state the helper's reply leaves: `.on` only from an arm, `.off(nil)` only
+		/// from a disarm, and `nil` when no request is sent.
+		let expectedOverrideState: OverrideState?
 		var isRequestPending = false
 		let lidClosedOverride: OverrideState
 		let powerSource: PowerSource
-		/// What the helper receives, and the override state its reply leaves.
-		let expected: (request: HelperRequest, overrideState: OverrideState)?
+		let testDescription: String
 	}
 
 	private let activateCount = Counter()
@@ -549,35 +550,34 @@ struct AppReducerTests {
 
 	@Test(arguments: [
 		MiddleClick(
-			testDescription: "off arms",
+			expectedOverrideState: .on,
 			lidClosedOverride: .off(nil),
 			powerSource: .ac,
-			expected: (.arm, .on),
+			testDescription: "off arms",
 		),
 		MiddleClick(
-			testDescription: "on disarms, even on battery",
+			expectedOverrideState: .off(nil),
 			lidClosedOverride: .on,
 			powerSource: .battery,
-			expected: (.disarm, .off(nil)),
+			testDescription: "on disarms, even on battery",
 		),
 		MiddleClick(
-			testDescription: "on battery is ignored",
+			expectedOverrideState: nil,
 			lidClosedOverride: .off(nil),
 			powerSource: .battery,
-			expected: nil,
+			testDescription: "on battery is ignored",
 		),
 		MiddleClick(
-			testDescription: "a pending request is ignored",
+			expectedOverrideState: nil,
 			isRequestPending: true,
 			lidClosedOverride: .off(nil),
 			powerSource: .ac,
-			expected: nil,
+			testDescription: "a pending request is ignored",
 		),
 	])
 	func `a middle click toggles the override when the menu toggle could`(
 		_ click: MiddleClick,
 	) async {
-		let requests = Mutex<[HelperRequest]>([])
 		let state = AppReducer.State(
 			activation: .indefinite,
 			hasLid: true,
@@ -588,29 +588,21 @@ struct AppReducerTests {
 		)
 		let store = makeStore(state: state) {
 			$0.continuousClock = TestClock()
-			$0.lidClosedOverride.arm = {
-				requests.withLock { $0.append(.arm) }
-				return .on
-			}
-			$0.lidClosedOverride.disarm = {
-				requests.withLock { $0.append(.disarm) }
-				return .off(nil)
-			}
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.disarm = { .off(nil) }
 		}
 
-		guard let expected = click.expected else {
+		guard let expectedOverrideState = click.expectedOverrideState else {
 			await store.send(.statusItemMiddleClicked)
-			#expect(requests.withLock { $0 }.isEmpty)
 			return
 		}
 		await store.send(.statusItemMiddleClicked) {
 			$0.isLidClosedOverrideRequestPending = true
 		}
-		await store.receive(\.lidClosedOverrideUpdated, expected.overrideState) {
+		await store.receive(\.lidClosedOverrideUpdated, expectedOverrideState) {
 			$0.isLidClosedOverrideRequestPending = false
-			$0.lidClosedOverride = expected.overrideState
+			$0.lidClosedOverride = expectedOverrideState
 		}
-		#expect(requests.withLock { $0 } == [expected.request])
 		await store.skipInFlightEffects(strict: false)
 	}
 

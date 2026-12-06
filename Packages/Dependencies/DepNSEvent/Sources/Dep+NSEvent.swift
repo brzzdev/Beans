@@ -20,7 +20,7 @@ extension NSEventDependency: DependencyKey {
 		statusItemMiddleClicks: {
 			AsyncStream { continuation in
 				let yieldIfOnStatusItem = { @MainActor (event: NSEvent) in
-					if event.buttonNumber == middleButtonNumber, isOnStatusItem(NSEvent.mouseLocation) {
+					if event.buttonNumber == middleButtonNumber, isOnStatusItem(screenLocation(of: event)) {
 						continuation.yield()
 					}
 				}
@@ -44,10 +44,19 @@ extension NSEventDependency: DependencyKey {
 
 	private static let middleButtonNumber = 2
 
+	/// A global monitor's event has no window, and its location is already in screen coordinates.
+	@MainActor
+	private static func screenLocation(of event: NSEvent) -> NSPoint {
+		event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? event.locationInWindow
+	}
+
+	/// A full-screen app hides the menu bar but leaves the status item's frame where it was.
 	@MainActor
 	private static func isOnStatusItem(_ location: NSPoint) -> Bool {
 		NSApp.windows.contains { window in
-			window.level == .statusBar && window.isVisible && window.frame.contains(location)
+			window.level == .statusBar
+				&& window.occlusionState.contains(.visible)
+				&& window.frame.contains(location)
 		}
 	}
 }
