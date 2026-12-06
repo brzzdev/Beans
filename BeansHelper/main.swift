@@ -1,0 +1,3 @@
+import LidClosedOverrideHelper
+
+Helper.run()

@@ -39,6 +39,16 @@
                ReferencedContainer = "container:Packages/App">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "LidClosedOverrideTests"
+               BuildableName = "LidClosedOverrideTests"
+               BlueprintName = "LidClosedOverrideTests"
+               ReferencedContainer = "container:Packages/LidClosedOverride">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

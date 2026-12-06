@@ -10,9 +10,19 @@
 		B50000012A000001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000052A000005 /* App.swift */; };
 		B50000032A000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B50000072A000007 /* Assets.xcassets */; };
 		B50000082A000008 /* App in Frameworks */ = {isa = PBXBuildFile; productRef = B50000092A000009 /* App */; };
+		B51000012A100001 /* BeansHelper in Embed Helper */ = {isa = PBXBuildFile; fileRef = B51000042A100004 /* BeansHelper */; };
+		B51000022A100002 /* com.brzzdev.Beans.Helper.plist in Embed Launch Daemon */ = {isa = PBXBuildFile; fileRef = B51000052A100005 /* com.brzzdev.Beans.Helper.plist */; };
+		B51000032A100003 /* LidClosedOverrideHelper in Frameworks */ = {isa = PBXBuildFile; productRef = B51000122A100012 /* LidClosedOverrideHelper */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		B51000072A100007 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B50000402A000040 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B510000D2A10000D;
+			remoteInfo = BeansHelper;
+		};
 		E58681772F792F9D003DA562 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E58681172F792F9C003DA562 /* Integration.xcodeproj */;
@@ -71,10 +81,37 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		B51000092A100009 /* Embed Helper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				B51000012A100001 /* BeansHelper in Embed Helper */,
+			);
+			name = "Embed Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B510000A2A10000A /* Embed Launch Daemon */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				B51000022A100002 /* com.brzzdev.Beans.Helper.plist in Embed Launch Daemon */,
+			);
+			name = "Embed Launch Daemon";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		B50000042A000004 /* Beans.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Beans.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B50000052A000005 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		B50000072A000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B51000042A100004 /* BeansHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = BeansHelper; sourceTree = BUILT_PRODUCTS_DIR; };
+		B51000052A100005 /* com.brzzdev.Beans.Helper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = com.brzzdev.Beans.Helper.plist; sourceTree = "<group>"; };
 		E58681172F792F9C003DA562 /* Integration.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = Integration.xcodeproj; sourceTree = "<group>"; };
 		E58681A62F792F9D003DA562 /* SwiftRefactorExtension.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = SwiftRefactorExtension.xcodeproj; sourceTree = "<group>"; };
 		E5EFC1682F792A230087E565 /* SwiftRefactorExtension.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = SwiftRefactorExtension.xcodeproj; sourceTree = "<group>"; };
@@ -83,6 +120,7 @@
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		B500000A2A00000A /* Packages */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Packages; sourceTree = "<group>"; };
+		B51000062A100006 /* BeansHelper */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = BeansHelper; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -94,6 +132,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B510000B2A10000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B51000032A100003 /* LidClosedOverrideHelper in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -102,6 +148,7 @@
 			children = (
 				B500000A2A00000A /* Packages */,
 				B50000212A000021 /* Beans */,
+				B51000062A100006 /* BeansHelper */,
 				B50000222A000022 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -111,6 +158,7 @@
 			children = (
 				B50000052A000005 /* App.swift */,
 				B50000072A000007 /* Assets.xcassets */,
+				B51000052A100005 /* com.brzzdev.Beans.Helper.plist */,
 			);
 			path = Beans;
 			sourceTree = "<group>";
@@ -119,6 +167,7 @@
 			isa = PBXGroup;
 			children = (
 				B50000042A000004 /* Beans.app */,
+				B51000042A100004 /* BeansHelper */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -170,10 +219,13 @@
 				B50000112A000011 /* Sources */,
 				B50000102A000010 /* Frameworks */,
 				B50000122A000012 /* Resources */,
+				B51000092A100009 /* Embed Helper */,
+				B510000A2A10000A /* Embed Launch Daemon */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B51000082A100008 /* PBXTargetDependency */,
 			);
 			name = Beans;
 			packageProductDependencies = (
@@ -182,6 +234,28 @@
 			productName = Beans;
 			productReference = B50000042A000004 /* Beans.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B510000D2A10000D /* BeansHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B51000102A100010 /* Build configuration list for PBXNativeTarget "BeansHelper" */;
+			buildPhases = (
+				B510000C2A10000C /* Sources */,
+				B510000B2A10000B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B51000062A100006 /* BeansHelper */,
+			);
+			name = BeansHelper;
+			packageProductDependencies = (
+				B51000122A100012 /* LidClosedOverrideHelper */,
+			);
+			productName = BeansHelper;
+			productReference = B51000042A100004 /* BeansHelper */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -196,6 +270,9 @@
 					B50000302A000030 = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					B510000D2A10000D = {
+						CreatedOnToolsVersion = 26.0;
+					};
 				};
 			};
 			buildConfigurationList = B50000412A000041 /* Build configuration list for PBXProject "Beans" */;
@@ -209,6 +286,7 @@
 			mainGroup = B50000202A000020;
 			packageReferences = (
 				B500000B2A00000B /* XCLocalSwiftPackageReference "Packages/App" */,
+				B51000112A100011 /* XCLocalSwiftPackageReference "Packages/LidClosedOverride" */,
 			);
 			productRefGroup = B50000222A000022 /* Products */;
 			projectDirPath = "";
@@ -233,6 +311,7 @@
 			projectRoot = "";
 			targets = (
 				B50000302A000030 /* Beans */,
+				B510000D2A10000D /* BeansHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -338,7 +417,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B510000C2A10000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B51000082A100008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B510000D2A10000D /* BeansHelper */;
+			targetProxy = B51000072A100007 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		B50000602A000060 /* Debug */ = {
@@ -523,6 +617,41 @@
 			};
 			name = Release;
 		};
+		B510000E2A10000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = FSV65W3H68;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.brzzdev.Beans.Helper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		B510000F2A10000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = FSV65W3H68;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.brzzdev.Beans.Helper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -544,6 +673,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B51000102A100010 /* Build configuration list for PBXNativeTarget "BeansHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B510000E2A10000E /* Debug */,
+				B510000F2A10000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -551,12 +689,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/App;
 		};
+		B51000112A100011 /* XCLocalSwiftPackageReference "Packages/LidClosedOverride" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/LidClosedOverride;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		B50000092A000009 /* App */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = App;
+		};
+		B51000122A100012 /* LidClosedOverrideHelper */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LidClosedOverrideHelper;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

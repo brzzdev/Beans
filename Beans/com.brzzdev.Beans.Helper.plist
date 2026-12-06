@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.brzzdev.Beans</string>
+	</array>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/BeansHelper</string>
+	<key>Label</key>
+	<string>com.brzzdev.Beans.Helper</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.brzzdev.Beans.Helper</key>
+		<true/>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>

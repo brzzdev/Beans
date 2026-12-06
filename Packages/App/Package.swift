@@ -23,6 +23,7 @@ let package = Package(
 			from: "1.17.2",
 		),
 		.package(path: "../Dependencies/DepBatteryLevel"),
+		.package(path: "../Dependencies/DepLidClosedOverride"),
 		.package(path: "../Dependencies/DepNSApp"),
 		.package(path: "../Dependencies/DepPowerAssertion"),
 		.package(path: "../Dependencies/DepSMAppService"),
@@ -33,6 +34,7 @@ let package = Package(
 			dependencies: [
 				.product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
 				"DepBatteryLevel",
+				"DepLidClosedOverride",
 				"DepNSApp",
 				"DepPowerAssertion",
 				"DepSMAppService",

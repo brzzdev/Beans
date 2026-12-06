@@ -1,0 +1,110 @@
+public import Dependencies
+import DependenciesMacros
+public import LidClosedOverride
+import ServiceManagement
+import Synchronization
+import XPC
+
+extension DependencyValues {
+	public var lidClosedOverride: LidClosedOverrideClient {
+		get { self[LidClosedOverrideClient.self] }
+		set { self[LidClosedOverrideClient.self] = newValue }
+	}
+}
+
+public enum HelperStatus: Sendable {
+	case enabled
+	case notRegistered
+	case requiresApproval
+}
+
+/// Talks to the helper daemon that holds a **lid-closed override**.
+@DependencyClient
+public struct LidClosedOverrideClient: Sendable {
+	public var arm: @Sendable () async throws -> OverrideState
+	public var disarm: @Sendable () async throws -> OverrideState
+	public var helperStatus: @Sendable () -> HelperStatus = { .notRegistered }
+	public var openHelperSettings: @Sendable () -> Void
+	public var registerHelper: @Sendable () throws -> Void
+	/// Clears any setting the helper holds before unregistering it.
+	public var removeHelper: @Sendable () async throws -> Void
+	public var renewLease: @Sendable () async throws -> OverrideState
+}
+
+extension LidClosedOverrideClient: DependencyKey {
+	public static let liveValue = Self(
+		arm: { try await HelperConnection.shared.send(.arm) },
+		disarm: { try await HelperConnection.shared.send(.disarm) },
+		helperStatus: {
+			switch daemon.status {
+			case .enabled: .enabled
+			case .requiresApproval: .requiresApproval
+			case .notFound, .notRegistered: .notRegistered
+			@unknown default: .notRegistered
+			}
+		},
+		openHelperSettings: { SMAppService.openSystemSettingsLoginItems() },
+		registerHelper: { try daemon.register() },
+		removeHelper: {
+			_ = try? await HelperConnection.shared.send(.disarm)
+			try await daemon.unregister()
+		},
+		renewLease: { try await HelperConnection.shared.send(.renewLease) },
+	)
+
+	public static let testValue = Self()
+
+	private static var daemon: SMAppService {
+		SMAppService.daemon(plistName: HelperService.plistName)
+	}
+}
+
+/// One session for the app's lifetime: the helper ends the override when the arming session closes.
+private final class HelperConnection: Sendable {
+	static let shared = HelperConnection()
+
+	private let session = Mutex<XPCSession?>(nil)
+
+	func send(_ request: HelperRequest) async throws -> OverrideState {
+		let session = try currentSession()
+		do {
+			return try await withCheckedThrowingContinuation { continuation in
+				do {
+					try session.send(request) { (result: Result<OverrideState, any Error>) in
+						continuation.resume(with: result)
+					}
+				} catch {
+					continuation.resume(throwing: error)
+				}
+			}
+		} catch {
+			drop(session)
+			throw error
+		}
+	}
+
+	private func currentSession() throws -> XPCSession {
+		try session.withLock { session in
+			if let session {
+				return session
+			}
+			let newSession = try XPCSession(
+				machService: HelperService.machServiceName,
+				options: .privileged,
+				requirement: .isFromSameTeam(
+					andMatchesSigningIdentifier: HelperService.helperSigningIdentifier,
+				),
+			)
+			session = newSession
+			return newSession
+		}
+	}
+
+	private func drop(_ failed: XPCSession) {
+		session.withLock { session in
+			guard session === failed else { return }
+			session = nil
+		}
+		failed.cancel(reason: "Request failed")
+	}
+}
