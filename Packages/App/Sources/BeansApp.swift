@@ -89,16 +89,15 @@ private struct LidClosedOverrideItems: View {
 	var body: some View {
 		switch store.helperStatus {
 		case .enabled:
-			let isUnavailable = store.powerSource != .ac && !store.isLidClosedOverrideOn
 			Toggle(
 				isOn: $store.isLidClosedOverrideOn.sending(\.view.setLidClosedOverride),
 			) {
 				Text(Self.title)
-				if isUnavailable {
+				if store.isLidClosedOverrideUnavailable {
 					Text("Connect power to use")
 				}
 			}
-			.disabled(isUnavailable)
+			.disabled(store.isLidClosedOverrideUnavailable)
 
 		case .notRegistered, .requiresApproval:
 			Button {

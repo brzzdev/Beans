@@ -1,6 +1,7 @@
 public import ComposableArchitecture
 public import DepLidClosedOverride
 import DepNSApp
+import DepNSEvent
 import DepPowerAssertion
 import DepPowerSource
 import DepSMAppService
@@ -24,6 +25,8 @@ public struct AppReducer: Reducer, Sendable {
 
 		/// Whether the **lid-closed override** started the current **Activation**.
 		var activationEndsWithLidClosedOverride = false
+		/// Whether an arm or disarm request still awaits the helper's first reply.
+		var isLidClosedOverrideRequestPending = false
 
 		public var isActive: Bool {
 			activation != .inactive
@@ -31,6 +34,11 @@ public struct AppReducer: Reducer, Sendable {
 
 		public var isLidClosedOverrideOn: Bool {
 			lidClosedOverride == .on
+		}
+
+		/// The helper refuses to arm off power, so only turning the override off stays possible.
+		public var isLidClosedOverrideUnavailable: Bool {
+			powerSource != .ac && !isLidClosedOverrideOn
 		}
 
 		init() {}
@@ -42,6 +50,7 @@ public struct AppReducer: Reducer, Sendable {
 			deactivateOnLowBattery: Bool = false,
 			hasLid: Bool = false,
 			helperStatus: HelperStatus = .notRegistered,
+			isLidClosedOverrideRequestPending: Bool = false,
 			launchAtLogin: Bool = false,
 			lidClosedOverride: OverrideState = .off(nil),
 			powerSource: PowerSource = .unknown,
@@ -54,6 +63,7 @@ public struct AppReducer: Reducer, Sendable {
 			self.activation = activation
 			self.hasLid = hasLid
 			self.helperStatus = helperStatus
+			self.isLidClosedOverrideRequestPending = isLidClosedOverrideRequestPending
 			self.launchAtLogin = launchAtLogin
 			self.lidClosedOverride = lidClosedOverride
 			self.powerSource = powerSource
@@ -66,6 +76,7 @@ public struct AppReducer: Reducer, Sendable {
 		case helperStatusUpdated(HelperStatus)
 		case lidClosedOverrideUpdated(OverrideState)
 		case powerSourceUpdated(PowerSource)
+		case statusItemMiddleClicked
 		case timerFinished
 		case view(View)
 
@@ -89,6 +100,7 @@ public struct AppReducer: Reducer, Sendable {
 		case batteryMonitor
 		case helperApproval
 		case lidClosedOverride
+		case middleClickMonitor
 		case powerSourceMonitor
 		case timer
 	}
@@ -106,6 +118,7 @@ public struct AppReducer: Reducer, Sendable {
 	@Dependency(\.continuousClock) var clock
 	@Dependency(\.lidClosedOverride) var lidClosedOverride
 	@Dependency(\.nsApp) var nsApp
+	@Dependency(\.nsEvent) var nsEvent
 	@Dependency(\.powerAssertion) var powerAssertion
 	@Dependency(\.powerSource) var powerSource
 	@Dependency(\.smAppService) var smAppService
@@ -131,6 +144,7 @@ public struct AppReducer: Reducer, Sendable {
 				return .none
 
 			case let .lidClosedOverrideUpdated(overrideState):
+				state.isLidClosedOverrideRequestPending = false
 				state.lidClosedOverride = overrideState
 				guard overrideState == .on else {
 					return endActivationStartedByOverride(state: &state)
@@ -146,14 +160,26 @@ public struct AppReducer: Reducer, Sendable {
 				state.powerSource = powerSource
 				return .none
 
+			case .statusItemMiddleClicked:
+				logger.info("Status item middle-clicked")
+				guard
+					state.hasLid,
+					state.helperStatus == .enabled,
+					!state.isLidClosedOverrideUnavailable,
+					!state.isLidClosedOverrideRequestPending
+				else {
+					return .none
+				}
+				return setLidClosedOverride(!state.isLidClosedOverrideOn, state: &state)
+
 			case .view(.setup):
 				state.launchAtLogin = smAppService.isEnabled()
-				let lidClosedOverrideSetup = setUpLidClosedOverride(state: &state)
+				let setup = Effect.merge(middleClickMonitorEffect(), setUpLidClosedOverride(state: &state))
 				guard state.activateOnLaunch else {
-					return lidClosedOverrideSetup
+					return setup
 				}
 				logger.info("Activate on launch enabled, activating")
-				return .merge(lidClosedOverrideSetup, activate(state: &state, .indefinite))
+				return .merge(setup, activate(state: &state, .indefinite))
 
 			case let .view(.activateForDuration(duration)):
 				logger.info("Activating for \(duration)")
@@ -178,6 +204,7 @@ public struct AppReducer: Reducer, Sendable {
 				}
 
 			case .view(.removeHelper):
+				state.isLidClosedOverrideRequestPending = false
 				state.lidClosedOverride = .off(nil)
 				return .merge(
 					.cancel(id: CancelID.helperApproval),
@@ -210,13 +237,8 @@ public struct AppReducer: Reducer, Sendable {
 				}
 				return .none
 
-			case .view(.setLidClosedOverride(false)):
-				logger.info("Turning the lid-closed override off")
-				return .merge(endActivationStartedByOverride(state: &state), disarmEffect())
-
-			case .view(.setLidClosedOverride(true)):
-				logger.info("Turning the lid-closed override on")
-				return armEffect()
+			case let .view(.setLidClosedOverride(isOn)):
+				return setLidClosedOverride(isOn, state: &state)
 			}
 		}
 	}
@@ -235,7 +257,7 @@ public struct AppReducer: Reducer, Sendable {
 	private func deactivate(state: inout State) -> Effect<Action> {
 		.merge(
 			endActivation(state: &state),
-			state.helperStatus == .enabled ? disarmEffect() : .none,
+			state.helperStatus == .enabled ? disarmEffect(state: &state) : .none,
 		)
 	}
 
@@ -290,11 +312,36 @@ public struct AppReducer: Reducer, Sendable {
 			}
 		}
 		.cancellable(id: CancelID.powerSourceMonitor, cancelInFlight: true)
-		return .merge(powerSourceMonitor, state.helperStatus == .enabled ? disarmEffect() : .none)
+		return .merge(
+			powerSourceMonitor,
+			state.helperStatus == .enabled ? disarmEffect(state: &state) : .none,
+		)
 	}
 
-	private func armEffect() -> Effect<Action> {
+	private func middleClickMonitorEffect() -> Effect<Action> {
 		.run { send in
+			for await _ in await nsEvent.middleClicks() {
+				await send(.statusItemMiddleClicked)
+			}
+		}
+		.cancellable(id: CancelID.middleClickMonitor, cancelInFlight: true)
+	}
+
+	private func setLidClosedOverride(_ isOn: Bool, state: inout State) -> Effect<Action> {
+		guard isOn else {
+			logger.info("Turning the lid-closed override off")
+			return .merge(
+				endActivationStartedByOverride(state: &state),
+				disarmEffect(state: &state),
+			)
+		}
+		logger.info("Turning the lid-closed override on")
+		return armEffect(state: &state)
+	}
+
+	private func armEffect(state: inout State) -> Effect<Action> {
+		state.isLidClosedOverrideRequestPending = true
+		return .run { send in
 			var overrideState = try await lidClosedOverride.arm()
 			await send(.lidClosedOverrideUpdated(overrideState))
 			while overrideState == .on {
@@ -308,8 +355,9 @@ public struct AppReducer: Reducer, Sendable {
 		.cancellable(id: CancelID.lidClosedOverride, cancelInFlight: true)
 	}
 
-	private func disarmEffect() -> Effect<Action> {
-		.run { send in
+	private func disarmEffect(state: inout State) -> Effect<Action> {
+		state.isLidClosedOverrideRequestPending = true
+		return .run { send in
 			try await send(.lidClosedOverrideUpdated(lidClosedOverride.disarm()))
 		} catch: { error, send in
 			await helperRequestFailed(error, send: send)

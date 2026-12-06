@@ -8,6 +8,7 @@ A modern alternative to [Caffeine](https://intelliscapesolutions.com/apps/caffei
 
 - Prevent idle display sleep indefinitely or on a timer (30 min, 1 hr, 2 hr, 4 hr)
 - Stay awake with the lid closed while plugged in, turning itself off when the lid reopens
+- Middle-click the menu bar icon to toggle Stay Awake with Lid Closed
 - Activate on launch
 - Launch at login
 - Notarized and signed for direct distribution
