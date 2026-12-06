@@ -665,7 +665,7 @@ struct AppReducerTests {
 				deactivate: { deactivateCount.increment() },
 			)
 			$0.lidClosedOverride.hasLid = { false }
-			$0.nsEvent.middleClicks = { .finished }
+			$0.nsEvent.statusItemMiddleClicks = { .finished }
 			withDependencies(&$0)
 		}
 	}

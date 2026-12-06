@@ -11,21 +11,28 @@ extension DependencyValues {
 
 @DependencyClient
 public struct NSEventDependency: Sendable {
-	/// Every middle-button click the app receives, through a local monitor.
-	public var middleClicks: @MainActor @Sendable () -> AsyncStream<Void> = { .finished }
+	/// Every middle-button click on one of the app's status items.
+	public var statusItemMiddleClicks: @MainActor @Sendable () -> AsyncStream<Void> = { .finished }
 }
 
 extension NSEventDependency: DependencyKey {
 	public static let liveValue = Self(
-		middleClicks: {
+		statusItemMiddleClicks: {
 			AsyncStream { continuation in
-				let monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { event in
-					if event.buttonNumber == middleButtonNumber {
+				let yieldIfOnStatusItem = { @MainActor (event: NSEvent) in
+					if event.buttonNumber == middleButtonNumber, isOnStatusItem(NSEvent.mouseLocation) {
 						continuation.yield()
 					}
+				}
+				let localMonitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { event in
+					yieldIfOnStatusItem(event)
 					return event
 				}
-				let removal = MonitorRemoval(monitor: monitor)
+				// macOS 27 sends a status item's middle clicks to another app, never to its own.
+				let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseUp) { event in
+					yieldIfOnStatusItem(event)
+				}
+				let removal = MonitorRemoval(monitors: [localMonitor, globalMonitor])
 				continuation.onTermination = { _ in
 					Task { @MainActor in removal.perform() }
 				}
@@ -36,14 +43,21 @@ extension NSEventDependency: DependencyKey {
 	public static let testValue = Self()
 
 	private static let middleButtonNumber = 2
+
+	@MainActor
+	private static func isOnStatusItem(_ location: NSPoint) -> Bool {
+		NSApp.windows.contains { window in
+			window.level == .statusBar && window.isVisible && window.frame.contains(location)
+		}
+	}
 }
 
 private struct MonitorRemoval {
-	nonisolated(unsafe) let monitor: Any?
+	nonisolated(unsafe) let monitors: [Any?]
 
 	@MainActor
 	func perform() {
-		if let monitor {
+		for case let monitor? in monitors {
 			NSEvent.removeMonitor(monitor)
 		}
 	}

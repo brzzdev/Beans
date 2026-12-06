@@ -320,7 +320,7 @@ public struct AppReducer: Reducer, Sendable {
 
 	private func middleClickMonitorEffect() -> Effect<Action> {
 		.run { send in
-			for await _ in await nsEvent.middleClicks() {
+			for await _ in await nsEvent.statusItemMiddleClicks() {
 				await send(.statusItemMiddleClicked)
 			}
 		}
