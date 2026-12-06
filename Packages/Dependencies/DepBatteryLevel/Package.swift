@@ -18,6 +18,7 @@ let package = Package(
 			url: "https://github.com/pointfreeco/swift-dependencies",
 			from: "1.17.2",
 		),
+		.package(path: "../../LidClosedOverride"),
 	],
 	targets: [
 		.target(
@@ -25,6 +26,7 @@ let package = Package(
 			dependencies: [
 				.product(name: "Dependencies", package: "swift-dependencies"),
 				.product(name: "DependenciesMacros", package: "swift-dependencies"),
+				.product(name: "LidClosedOverride", package: "LidClosedOverride"),
 			],
 			path: "Sources",
 		),

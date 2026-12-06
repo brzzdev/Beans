@@ -1,6 +1,7 @@
 public import Dependencies
 import DependenciesMacros
 import IOKit.ps
+public import LidClosedOverride
 import Synchronization
 
 extension DependencyValues {
@@ -12,58 +13,65 @@ extension DependencyValues {
 
 @DependencyClient
 public struct BatteryLevelClient: Sendable {
+	public var powerSourceUpdates: @Sendable () -> AsyncStream<PowerSource> = { .finished }
 	public var updates: @Sendable () -> AsyncStream<Int> = { .finished }
 }
 
 extension BatteryLevelClient: DependencyKey {
 	public static let liveValue = Self(
-		updates: {
-			AsyncStream { continuation in
-				let lastLevel = Mutex<Int?>(nil)
-
-				@Sendable
-				func emitCurrentLevel() {
-					if let level = currentBatteryLevel() {
-						lastLevel.withLock { last in
-							if last != level {
-								last = level
-								continuation.yield(level)
-							}
-						}
-					}
-				}
-
-				emitCurrentLevel()
-
-				let context = Unmanaged.passRetained(
-					CallbackContext(onUpdate: { emitCurrentLevel() }),
-				)
-
-				let runLoopSource = IOPSNotificationCreateRunLoopSource(
-					{ context in
-						guard let context else { return }
-						let ctx = Unmanaged<CallbackContext>.fromOpaque(context)
-							.takeUnretainedValue()
-						ctx.onUpdate()
-					},
-					context.toOpaque(),
-				)?.takeRetainedValue()
-
-				if let runLoopSource {
-					CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-				} else {
-					context.release()
-				}
-
-				let cleanup = RunLoopSourceCleanup(source: runLoopSource, context: context)
-				continuation.onTermination = { _ in
-					cleanup.perform()
-				}
-			}
-		},
+		powerSourceUpdates: { powerSourceChanges { PowerSource.current } },
+		updates: { powerSourceChanges(currentBatteryLevel) },
 	)
 
 	public static let testValue = Self()
+}
+
+/// Emits `read()` now and again whenever it changes on a power source notification.
+private func powerSourceChanges<Value: Equatable & Sendable>(
+	_ read: @escaping @Sendable () -> Value?,
+) -> AsyncStream<Value> {
+	AsyncStream { continuation in
+		let lastValue = Mutex<Value?>(nil)
+
+		@Sendable
+		func emitCurrentValue() {
+			if let value = read() {
+				lastValue.withLock { last in
+					if last != value {
+						last = value
+						continuation.yield(value)
+					}
+				}
+			}
+		}
+
+		emitCurrentValue()
+
+		let context = Unmanaged.passRetained(
+			CallbackContext(onUpdate: { emitCurrentValue() }),
+		)
+
+		let runLoopSource = IOPSNotificationCreateRunLoopSource(
+			{ context in
+				guard let context else { return }
+				let ctx = Unmanaged<CallbackContext>.fromOpaque(context)
+					.takeUnretainedValue()
+				ctx.onUpdate()
+			},
+			context.toOpaque(),
+		)?.takeRetainedValue()
+
+		if let runLoopSource {
+			CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+		} else {
+			context.release()
+		}
+
+		let cleanup = RunLoopSourceCleanup(source: runLoopSource, context: context)
+		continuation.onTermination = { _ in
+			cleanup.perform()
+		}
+	}
 }
 
 private final class CallbackContext: Sendable {
@@ -86,6 +94,7 @@ private struct RunLoopSourceCleanup {
 	}
 }
 
+@Sendable
 private func currentBatteryLevel() -> Int? {
 	guard
 		let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),

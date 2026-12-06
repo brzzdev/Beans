@@ -1,8 +1,10 @@
 public import ComposableArchitecture
 import DepBatteryLevel
+public import DepLidClosedOverride
 import DepNSApp
 import DepPowerAssertion
 import DepSMAppService
+public import LidClosedOverride
 import OSLog
 
 private let logger = Logger(subsystem: "com.brzzdev.Beans", category: "App")
@@ -14,10 +16,18 @@ public struct AppReducer: Reducer, Sendable {
 		@Shared(.activateOnLaunch) public var activateOnLaunch
 		@Shared(.deactivateOnLowBattery) public var deactivateOnLowBattery
 		public var activation: Activation = .inactive
+		public var hasLid = false
+		public var helperStatus: HelperStatus = .notRegistered
 		public var launchAtLogin = false
+		public var lidClosedOverride: OverrideState = .off(nil)
+		public var powerSource: PowerSource = .unknown
 
 		public var isActive: Bool {
 			activation != .inactive
+		}
+
+		public var isLidClosedOverrideOn: Bool {
+			lidClosedOverride == .on
 		}
 
 		init() {}
@@ -27,7 +37,11 @@ public struct AppReducer: Reducer, Sendable {
 			activateOnLaunch: Bool = false,
 			activation: Activation = .inactive,
 			deactivateOnLowBattery: Bool = false,
+			hasLid: Bool = false,
+			helperStatus: HelperStatus = .notRegistered,
 			launchAtLogin: Bool = false,
+			lidClosedOverride: OverrideState = .off(nil),
+			powerSource: PowerSource = .unknown,
 		) {
 			_activateOnLaunch = Shared(wrappedValue: activateOnLaunch, .activateOnLaunch)
 			_deactivateOnLowBattery = Shared(
@@ -35,13 +49,20 @@ public struct AppReducer: Reducer, Sendable {
 				.deactivateOnLowBattery,
 			)
 			self.activation = activation
+			self.hasLid = hasLid
+			self.helperStatus = helperStatus
 			self.launchAtLogin = launchAtLogin
+			self.lidClosedOverride = lidClosedOverride
+			self.powerSource = powerSource
 		}
 		#endif
 	}
 
 	public enum Action: ViewAction {
 		case batteryLevelUpdated(Int)
+		case helperStatusUpdated(HelperStatus)
+		case lidClosedOverrideUpdated(OverrideState)
+		case powerSourceUpdated(PowerSource)
 		case timerFinished
 		case view(View)
 
@@ -49,16 +70,32 @@ public struct AppReducer: Reducer, Sendable {
 		public enum View {
 			case activateForDuration(Duration)
 			case activateIndefinitely
+			case allowHelper
 			case deactivate
 			case quit
+			case removeHelper
 			case setActivateOnLaunch(Bool)
 			case setDeactivateOnLowBattery(Bool)
 			case setLaunchAtLogin(Bool)
+			case setLidClosedOverride(Bool)
 			case setup
 		}
 	}
 
-	private enum CancelID { case batteryMonitor, timer }
+	private enum CancelID {
+		case batteryMonitor
+		case helperApproval
+		case lidClosedOverride
+		case powerSourceMonitor
+		case timer
+	}
+
+	/// How long to keep checking whether the helper was approved after opening System Settings.
+	private static let helperApprovalPolls = 300
+	private static let helperApprovalPollInterval = Duration.seconds(1)
+
+	/// Well inside the helper's lease, so one late renewal doesn't end the override.
+	private static let leaseRenewalInterval = OverridePolicy.leaseDuration / 4
 
 	/// Battery percentage at or below which an active session deactivates
 	/// when "deactivate on low battery" is enabled.
@@ -66,6 +103,7 @@ public struct AppReducer: Reducer, Sendable {
 
 	@Dependency(\.batteryLevel) var batteryLevel
 	@Dependency(\.continuousClock) var clock
+	@Dependency(\.lidClosedOverride) var lidClosedOverride
 	@Dependency(\.nsApp) var nsApp
 	@Dependency(\.powerAssertion) var powerAssertion
 	@Dependency(\.smAppService) var smAppService
@@ -80,13 +118,26 @@ public struct AppReducer: Reducer, Sendable {
 				}
 				return .none
 
+			case let .helperStatusUpdated(status):
+				state.helperStatus = status
+				return .none
+
+			case let .lidClosedOverrideUpdated(overrideState):
+				state.lidClosedOverride = overrideState
+				return .none
+
+			case let .powerSourceUpdated(powerSource):
+				state.powerSource = powerSource
+				return .none
+
 			case .view(.setup):
 				state.launchAtLogin = smAppService.isEnabled()
-				if state.activateOnLaunch {
-					logger.info("Activate on launch enabled, activating")
-					return activate(state: &state, .indefinite)
+				let lidClosedOverrideSetup = setUpLidClosedOverride(state: &state)
+				guard state.activateOnLaunch else {
+					return lidClosedOverrideSetup
 				}
-				return .none
+				logger.info("Activate on launch enabled, activating")
+				return .merge(lidClosedOverrideSetup, activate(state: &state, .indefinite))
 
 			case let .view(.activateForDuration(duration)):
 				logger.info("Activating for \(duration)")
@@ -95,6 +146,9 @@ public struct AppReducer: Reducer, Sendable {
 			case .view(.activateIndefinitely):
 				logger.info("Activating indefinitely")
 				return activate(state: &state, .indefinite)
+
+			case .view(.allowHelper):
+				return allowHelperEffect()
 
 			case .timerFinished, .view(.deactivate):
 				logger.info("Deactivating")
@@ -106,6 +160,14 @@ public struct AppReducer: Reducer, Sendable {
 				return .run { [nsApp] _ in
 					await nsApp.terminate()
 				}
+
+			case .view(.removeHelper):
+				state.lidClosedOverride = .off(nil)
+				return .merge(
+					.cancel(id: CancelID.helperApproval),
+					.cancel(id: CancelID.lidClosedOverride),
+					removeHelperEffect(),
+				)
 
 			case let .view(.setActivateOnLaunch(enabled)):
 				state.$activateOnLaunch.withLock { $0 = enabled }
@@ -130,6 +192,17 @@ public struct AppReducer: Reducer, Sendable {
 					logger.error("Failed to set launch at login: \(error)")
 				}
 				return .none
+
+			case .view(.setLidClosedOverride(false)):
+				logger.info("Turning the lid-closed override off")
+				return disarmEffect()
+
+			case .view(.setLidClosedOverride(true)):
+				logger.info("Turning the lid-closed override on")
+				guard !state.isActive else {
+					return armEffect()
+				}
+				return .merge(activate(state: &state, .indefinite), armEffect())
 			}
 		}
 	}
@@ -151,6 +224,7 @@ public struct AppReducer: Reducer, Sendable {
 		return .merge(
 			.cancel(id: CancelID.batteryMonitor),
 			.cancel(id: CancelID.timer),
+			state.helperStatus == .enabled ? disarmEffect() : .none,
 		)
 	}
 
@@ -175,6 +249,99 @@ public struct AppReducer: Reducer, Sendable {
 			.cancellable(id: CancelID.batteryMonitor, cancelInFlight: true)
 		}
 		return .cancel(id: CancelID.batteryMonitor)
+	}
+
+	/// The override is never restored on launch, so a setting left by an earlier run is cleared.
+	private func setUpLidClosedOverride(state: inout State) -> Effect<Action> {
+		state.hasLid = lidClosedOverride.hasLid()
+		guard state.hasLid else {
+			return .none
+		}
+		state.helperStatus = lidClosedOverride.helperStatus()
+		let powerSourceMonitor = Effect<Action>.run { send in
+			for await powerSource in batteryLevel.powerSourceUpdates() {
+				await send(.powerSourceUpdated(powerSource))
+			}
+		}
+		.cancellable(id: CancelID.powerSourceMonitor, cancelInFlight: true)
+		guard state.helperStatus == .enabled else {
+			return powerSourceMonitor
+		}
+		return .merge(powerSourceMonitor, disarmEffect())
+	}
+
+	/// Arms the override, then renews its lease until the helper reports it off.
+	private func armEffect() -> Effect<Action> {
+		.run { send in
+			var overrideState = try await lidClosedOverride.arm()
+			await send(.lidClosedOverrideUpdated(overrideState))
+			while overrideState == .on {
+				try await clock.sleep(for: Self.leaseRenewalInterval)
+				overrideState = try await lidClosedOverride.renewLease()
+				await send(.lidClosedOverrideUpdated(overrideState))
+			}
+		} catch: { error, send in
+			await helperRequestFailed(error, send: send)
+		}
+		.cancellable(id: CancelID.lidClosedOverride, cancelInFlight: true)
+	}
+
+	private func disarmEffect() -> Effect<Action> {
+		.run { send in
+			try await send(.lidClosedOverrideUpdated(lidClosedOverride.disarm()))
+		} catch: { error, send in
+			await helperRequestFailed(error, send: send)
+		}
+		.cancellable(id: CancelID.lidClosedOverride, cancelInFlight: true)
+	}
+
+	/// A failed request drops the app's session, and the helper ends the override when it does.
+	private func helperRequestFailed(_ error: any Error, send: Send<Action>) async {
+		logger.error("Lid-closed override request failed: \(error)")
+		await send(.lidClosedOverrideUpdated(.off(.appDisconnected)))
+	}
+
+	private func allowHelperEffect() -> Effect<Action> {
+		.run { send in
+			do {
+				try lidClosedOverride.registerHelper()
+			} catch {
+				logger.info("Helper registration needs approval: \(error)")
+			}
+			var status = lidClosedOverride.helperStatus()
+			await send(.helperStatusUpdated(status))
+			guard status != .enabled else { return }
+			lidClosedOverride.openHelperSettings()
+			for _ in 0 ..< Self.helperApprovalPolls {
+				try await clock.sleep(for: Self.helperApprovalPollInterval)
+				let newStatus = lidClosedOverride.helperStatus()
+				guard newStatus != status else { continue }
+				status = newStatus
+				await send(.helperStatusUpdated(status))
+				guard status != .enabled else { return }
+			}
+		}
+		.cancellable(id: CancelID.helperApproval, cancelInFlight: true)
+	}
+
+	private func removeHelperEffect() -> Effect<Action> {
+		.run { send in
+			do {
+				try await lidClosedOverride.removeHelper()
+			} catch LidClosedOverrideError.settingStillHeld {
+				logger.error("Helper still holds SleepDisabled, not removing it")
+				await nsApp.showAlert(
+					"Beans can’t remove the helper yet",
+					"""
+					The helper couldn’t turn system sleep back on, so removing it now would leave your Mac \
+					unable to sleep. It keeps retrying; try again in a moment.
+					""",
+				)
+			} catch {
+				logger.error("Failed to remove the helper: \(error)")
+			}
+			await send(.helperStatusUpdated(lidClosedOverride.helperStatus()))
+		}
 	}
 }
 

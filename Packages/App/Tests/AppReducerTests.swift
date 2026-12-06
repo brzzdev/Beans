@@ -2,9 +2,11 @@
 import ComposableArchitecture
 import DepBatteryLevel
 import DependenciesTestSupport
+import DepLidClosedOverride
 import DepNSApp
 import DepPowerAssertion
 import DepSMAppService
+import LidClosedOverride
 import Synchronization
 import Testing
 
@@ -153,7 +155,7 @@ struct AppReducerTests {
 	func quit() async {
 		let terminateCount = Counter()
 		let store = makeStore {
-			$0.nsApp = NSAppDependency(terminate: { terminateCount.increment() })
+			$0.nsApp.terminate = { terminateCount.increment() }
 		}
 
 		await store.send(.view(.quit))
@@ -325,6 +327,129 @@ struct AppReducerTests {
 		#expect(deactivateCount.get() == 0)
 	}
 
+	@Test
+	func `turning the override on activates and renews its lease until the helper ends it`() async {
+		let clock = TestClock()
+		let renewals = Mutex<[OverrideState]>([.on, .off(.lidOpened)])
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled, powerSource: .ac)) {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.renewLease = { renewals.withLock { $0.removeFirst() } }
+		}
+
+		await store.send(.view(.setLidClosedOverride(true))) {
+			$0.activation = .indefinite
+		}
+		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.lidClosedOverride = .on
+		}
+
+		await clock.advance(by: OverridePolicy.leaseDuration / 2)
+		await store.receive(\.lidClosedOverrideUpdated, .on)
+		await store.receive(\.lidClosedOverrideUpdated, .off(.lidOpened)) {
+			$0.lidClosedOverride = .off(.lidOpened)
+		}
+
+		await clock.advance(by: OverridePolicy.leaseDuration)
+		#expect(activateCount.get() == 1)
+	}
+
+	@Test
+	func `ending the activation turns the override off and stops renewing its lease`() async {
+		let clock = TestClock()
+		let disarmCount = Counter()
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled, powerSource: .ac)) {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.arm = { .on }
+			$0.lidClosedOverride.disarm = {
+				disarmCount.increment()
+				return .off(nil)
+			}
+			$0.lidClosedOverride.renewLease = { .on }
+		}
+
+		await store.send(.view(.activateForDuration(.seconds(10)))) {
+			$0.activation = .timed(.seconds(10))
+		}
+		await store.send(.view(.setLidClosedOverride(true)))
+		await store.receive(\.lidClosedOverrideUpdated, .on) {
+			$0.lidClosedOverride = .on
+		}
+
+		await clock.advance(by: .seconds(10))
+		await store.receive(\.timerFinished) {
+			$0.activation = .inactive
+		}
+		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.lidClosedOverride = .off(nil)
+		}
+
+		await clock.advance(by: OverridePolicy.leaseDuration)
+		#expect(disarmCount.get() == 1)
+	}
+
+	@Test
+	func `launch clears an override left by an earlier run`() async {
+		let disarmCount = Counter()
+		let store = makeStore {
+			$0.batteryLevel.powerSourceUpdates = { .finished }
+			$0.lidClosedOverride.disarm = {
+				disarmCount.increment()
+				return .off(nil)
+			}
+			$0.lidClosedOverride.hasLid = { true }
+			$0.lidClosedOverride.helperStatus = { .enabled }
+			$0.smAppService.isEnabled = { false }
+		}
+
+		await store.send(.view(.setup)) {
+			$0.hasLid = true
+			$0.helperStatus = .enabled
+		}
+		await store.receive(\.lidClosedOverrideUpdated, .off(nil))
+
+		#expect(disarmCount.get() == 1)
+	}
+
+	@Test
+	func `allowing the helper opens System Settings and picks up the approval`() async {
+		let clock = TestClock()
+		let openCount = Counter()
+		let statuses = Mutex<[HelperStatus]>([.requiresApproval, .requiresApproval, .enabled])
+		let store = makeStore {
+			$0.continuousClock = clock
+			$0.lidClosedOverride.helperStatus = { statuses.withLock { $0.removeFirst() } }
+			$0.lidClosedOverride.openHelperSettings = { openCount.increment() }
+			$0.lidClosedOverride.registerHelper = {}
+		}
+
+		await store.send(.view(.allowHelper))
+		await store.receive(\.helperStatusUpdated, .requiresApproval) {
+			$0.helperStatus = .requiresApproval
+		}
+		#expect(openCount.get() == 1)
+
+		await clock.advance(by: .seconds(2))
+		await store.receive(\.helperStatusUpdated, .enabled) {
+			$0.helperStatus = .enabled
+		}
+	}
+
+	@Test
+	func `removing a helper that still holds the setting explains why it stays`() async {
+		let alertCount = Counter()
+		let store = makeStore(state: AppReducer.State(helperStatus: .enabled)) {
+			$0.lidClosedOverride.helperStatus = { .enabled }
+			$0.lidClosedOverride.removeHelper = { throw LidClosedOverrideError.settingStillHeld }
+			$0.nsApp.showAlert = { _, _ in alertCount.increment() }
+		}
+
+		await store.send(.view(.removeHelper))
+		await store.receive(\.helperStatusUpdated, .enabled)
+
+		#expect(alertCount.get() == 1)
+	}
+
 	private func makeStore(
 		state: AppReducer.State = AppReducer.State(),
 		_ withDependencies: (inout DependencyValues) -> Void = { _ in },
@@ -336,6 +461,7 @@ struct AppReducerTests {
 				activate: { activateCount.increment() },
 				deactivate: { deactivateCount.increment() },
 			)
+			$0.lidClosedOverride.hasLid = { false }
 			withDependencies(&$0)
 		}
 	}

@@ -1,4 +1,6 @@
 public import ComposableArchitecture
+import DepLidClosedOverride
+import LidClosedOverride
 public import SwiftUI
 
 @ViewAction(for: AppReducer.self)
@@ -13,9 +15,16 @@ public struct BeansApp: App {
 		MenuBarExtra(isInserted: $isInserted) {
 			MenuContent(store: store)
 		} label: {
-			Image(systemName: store.isActive ? "mug.fill" : "mug")
+			Image(systemName: menuBarSymbol)
 				.symbolRenderingMode(.hierarchical)
 		}
+	}
+
+	private var menuBarSymbol: String {
+		if store.isLidClosedOverrideOn {
+			return "cup.and.heat.waves.fill"
+		}
+		return store.isActive ? "mug.fill" : "mug"
 	}
 
 	public init() {
@@ -54,6 +63,10 @@ private struct MenuContent: View {
 			}
 		}
 		Divider()
+		if store.hasLid {
+			LidClosedOverrideItems(store: store)
+			Divider()
+		}
 		Toggle("Activate on Launch", isOn: $store.activateOnLaunch.sending(\.view.setActivateOnLaunch))
 		Toggle(
 			"Deactivate on Low Battery",
@@ -65,5 +78,40 @@ private struct MenuContent: View {
 			store.send(.view(.quit))
 		}
 		.keyboardShortcut("q")
+	}
+}
+
+private struct LidClosedOverrideItems: View {
+	private static let title = "Stay Awake with Lid Closed"
+
+	@Bindable var store: StoreOf<AppReducer>
+
+	var body: some View {
+		switch store.helperStatus {
+		case .enabled:
+			let isUnavailable = store.powerSource != .ac && !store.isLidClosedOverrideOn
+			Toggle(
+				isOn: $store.isLidClosedOverrideOn.sending(\.view.setLidClosedOverride),
+			) {
+				Text(Self.title)
+				if isUnavailable {
+					Text("Connect power to use")
+				}
+			}
+			.disabled(isUnavailable)
+
+		case .notRegistered, .requiresApproval:
+			Button {
+				store.send(.view(.allowHelper))
+			} label: {
+				Text(Self.title)
+				Text("Allow in System Settings…")
+			}
+		}
+		if store.helperStatus != .notRegistered {
+			Button("Remove Helper") {
+				store.send(.view(.removeHelper))
+			}
+		}
 	}
 }
