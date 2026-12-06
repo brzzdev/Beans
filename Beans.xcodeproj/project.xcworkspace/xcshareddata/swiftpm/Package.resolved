@@ -1,5 +1,5 @@
 {
-  "originHash" : "4af4d5fcd14edf7d3c9a9afe2ec8a68b077d61243cdbab7ae5ac46360247958b",
+  "originHash" : "ffc6e27e307f897f17402bb9b80b98460e6680676a72152550bc8587300499cd",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -125,15 +125,6 @@
       "state" : {
         "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
         "version" : "604.0.0"
-      }
-    },
-    {
-      "identity" : "xctest-dynamic-overlay",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/pointfreeco/xctest-dynamic-overlay",
-      "state" : {
-        "revision" : "d9308ad679143c26a30dec52daefe82f54af2b82",
-        "version" : "1.13.1"
       }
     }
   ],

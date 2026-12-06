@@ -7,6 +7,7 @@ A modern alternative to [Caffeine](https://intelliscapesolutions.com/apps/caffei
 ## Features
 
 - Prevent idle display sleep indefinitely or on a timer (30 min, 1 hr, 2 hr, 4 hr)
+- Stay awake with the lid closed while plugged in, turning itself off when the lid reopens
 - Activate on launch
 - Launch at login
 - Notarized and signed for direct distribution
@@ -28,7 +29,21 @@ Requires Xcode 26+ and [mise](https://mise.jdx.dev). `mise install` provides [ju
 
 ## How it works
 
-Beans holds an `IOPMAssertionCreateWithName` power assertion of type `PreventUserIdleDisplaySleep`. This prevents the display from dimming or sleeping due to inactivity. Closing the lid or manually sleeping the Mac still works normally.
+Beans holds an `IOPMAssertionCreateWithName` power assertion of type `PreventUserIdleDisplaySleep`. This prevents the display from dimming or sleeping due to inactivity. Closing the lid or manually sleeping the Mac still works normally, unless you turn on Stay Awake with Lid Closed.
+
+### Stay Awake with Lid Closed
+
+A power assertion can't stop a MacBook sleeping when its lid closes, so this option uses a helper that runs as root and sets the system-wide `SleepDisabled` setting. The first time you use it, macOS asks you to allow the helper in System Settings › General › Login Items & Extensions. The option appears only on Macs with a lid and works only while plugged in.
+
+The override lasts for one lid close. The helper ends it, then sleeps the Mac if the lid is still shut, when:
+
+- the lid reopens
+- the Mac switches to battery
+- the Mac runs hot
+- Beans quits, crashes, or stops responding
+- you turn the option off or deactivate Beans
+
+If turning the option on also started keeping the display awake, that stops with the override. Beans never restores the override on relaunch. Remove Helper in the menu unregisters the helper.
 
 ## License
 

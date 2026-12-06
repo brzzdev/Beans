@@ -3,14 +3,14 @@
 import PackageDescription
 
 let package = Package(
-	name: "DepBatteryLevel",
+	name: "DepPowerSource",
 	platforms: [
 		.macOS(.v26),
 	],
 	products: [
 		.library(
-			name: "DepBatteryLevel",
-			targets: ["DepBatteryLevel"],
+			name: "DepPowerSource",
+			targets: ["DepPowerSource"],
 		),
 	],
 	dependencies: [
@@ -18,13 +18,15 @@ let package = Package(
 			url: "https://github.com/pointfreeco/swift-dependencies",
 			from: "1.17.2",
 		),
+		.package(path: "../../LidClosedOverride"),
 	],
 	targets: [
 		.target(
-			name: "DepBatteryLevel",
+			name: "DepPowerSource",
 			dependencies: [
 				.product(name: "Dependencies", package: "swift-dependencies"),
 				.product(name: "DependenciesMacros", package: "swift-dependencies"),
+				.product(name: "LidClosedOverride", package: "LidClosedOverride"),
 			],
 			path: "Sources",
 		),
