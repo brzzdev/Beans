@@ -63,7 +63,7 @@ pre-commit:
 	cp .scripts/pre-commit .git/hooks/pre-commit
 	chmod +x .git/hooks/pre-commit
 
-# Archive, notarize, and install to /Applications
+# Archive, sign with Developer ID (not notarized), and install to /Applications
 install:
 	#!/bin/bash
 	set -euo pipefail
@@ -75,12 +75,25 @@ install:
 		-destination 'platform=macOS' \
 		-archivePath "$BUILD_DIR/Beans.xcarchive" \
 		| xcbeautify
-	echo "Exporting and notarizing (this may take a few minutes)..."
+	echo "Exporting with Developer ID signing..."
 	xcodebuild -exportArchive \
 		-archivePath "$BUILD_DIR/Beans.xcarchive" \
 		-exportOptionsPlist ExportOptions.plist \
 		-exportPath "$BUILD_DIR/export" \
 		| xcbeautify
+	# A running Beans survives the bundle swap, and `open` would only bring it forward.
+	if pkill -x Beans; then
+		echo "Quitting the running Beans..."
+	fi
+	QUIT_TIMEOUT=10
+	QUIT_DEADLINE=$((SECONDS + QUIT_TIMEOUT))
+	while pgrep -xq Beans; do
+		if ((SECONDS >= QUIT_DEADLINE)); then
+			echo "error: Beans did not quit within $QUIT_TIMEOUT seconds; quit it and run again." >&2
+			exit 1
+		fi
+		sleep 0.5
+	done
 	echo "Installing to /Applications..."
 	rm -rf /Applications/Beans.app
 	cp -R "$BUILD_DIR/export/Beans.app" /Applications/Beans.app
