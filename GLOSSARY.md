@@ -25,7 +25,8 @@ _Avoid_: privileged helper tool, agent, XPC service
 **Lid-closed override**:
 The system-wide `SleepDisabled` setting, held by the **helper**, that keeps the Mac awake through
 one lid close while on power. It ends when the lid reopens, power is lost, the Mac runs hot, the
-app stops renewing its lease, or the **Activation** ends, and the Mac then sleeps if the lid is shut.
+app disconnects or stops renewing its lease, or the **Activation** ends, and the Mac then sleeps if
+the lid is shut.
 Distinct from the **power assertion**, which can't stop lid-close sleep.
 _Avoid_: clamshell mode (Apple's name for running shut with an external display), disable sleep
 

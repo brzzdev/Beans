@@ -22,7 +22,6 @@ public enum HelperStatus: Sendable {
 	case requiresApproval
 }
 
-/// Talks to the helper daemon that holds a **lid-closed override**.
 @DependencyClient
 public struct LidClosedOverrideClient: Sendable {
 	public var arm: @Sendable () async throws -> OverrideState

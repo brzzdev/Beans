@@ -16,6 +16,14 @@ public enum Helper {
 		let core = CoreBox(HelperCore(environment: .live))
 		core.update { $0.start() }
 
+		signal(SIGTERM, SIG_IGN)
+		let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: queue)
+		termination.setEventHandler {
+			core.update { $0.shutdown() }
+			exit(EXIT_SUCCESS)
+		}
+		termination.resume()
+
 		let listener: XPCListener
 		do {
 			listener = try XPCListener(
@@ -45,14 +53,6 @@ public enum Helper {
 		timer.schedule(deadline: .now() + tickInterval, repeating: tickInterval)
 		timer.setEventHandler { core.update { $0.tick() } }
 		timer.resume()
-
-		signal(SIGTERM, SIG_IGN)
-		let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: queue)
-		termination.setEventHandler {
-			core.update { $0.shutdown() }
-			exit(EXIT_SUCCESS)
-		}
-		termination.resume()
 
 		withExtendedLifetime((listener, termination, timer)) {
 			dispatchMain()

@@ -29,7 +29,6 @@ public struct OverridePolicy: Sendable {
 		leaseExpiry = now + Self.leaseDuration
 	}
 
-	/// Why the override can't start under these readings, if it can't.
 	public static func refusal(for readings: Readings) -> EndReason? {
 		if readings.powerSource != .ac {
 			return .onBattery

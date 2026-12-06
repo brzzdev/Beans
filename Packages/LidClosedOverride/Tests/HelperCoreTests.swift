@@ -95,6 +95,17 @@ struct HelperCoreTests {
 	}
 
 	@Test
+	func `arming on battery is refused without touching the setting`() {
+		let system = FakeSystem()
+		system.unplug()
+		var core = HelperCore(environment: system.environment)
+
+		#expect(core.handle(.arm, from: session) == .off(.onBattery))
+
+		#expect(system.events.isEmpty)
+	}
+
+	@Test
 	func `the setting is not made when its ownership cannot be recorded`() {
 		let system = FakeSystem(recordingFails: true)
 		var core = HelperCore(environment: system.environment)
