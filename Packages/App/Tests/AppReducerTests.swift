@@ -27,8 +27,7 @@ struct AppReducerTests {
 	}
 
 	struct MiddleClick: CustomTestStringConvertible {
-		/// The override state the helper's reply leaves: `.on` only from an arm, `.off(nil)` only
-		/// from a disarm, and `nil` when no request is sent.
+		/// The helper's reply, or `nil` when the click sends no request.
 		let expectedOverrideState: OverrideState?
 		var isRequestPending = false
 		let lidClosedOverride: OverrideState
