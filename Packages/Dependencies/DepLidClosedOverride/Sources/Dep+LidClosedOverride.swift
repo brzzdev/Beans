@@ -1,5 +1,6 @@
 public import Dependencies
 import DependenciesMacros
+import IOKit.pwr_mgt
 public import LidClosedOverride
 import ServiceManagement
 import Synchronization
@@ -26,6 +27,7 @@ public enum HelperStatus: Sendable {
 public struct LidClosedOverrideClient: Sendable {
 	public var arm: @Sendable () async throws -> OverrideState
 	public var disarm: @Sendable () async throws -> OverrideState
+	public var hasLid: @Sendable () -> Bool = { false }
 	public var helperStatus: @Sendable () -> HelperStatus = { .notRegistered }
 	public var openHelperSettings: @Sendable () -> Void
 	public var registerHelper: @Sendable () throws -> Void
@@ -39,6 +41,7 @@ extension LidClosedOverrideClient: DependencyKey {
 	public static let liveValue = Self(
 		arm: { try await HelperConnection.shared.send(.arm) },
 		disarm: { try await HelperConnection.shared.send(.disarm) },
+		hasLid: { RootDomain.bool(kAppleClamshellStateKey) != nil },
 		helperStatus: {
 			switch daemon.status {
 			case .enabled: .enabled

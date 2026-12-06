@@ -1,11 +1,5 @@
 public import Foundation
 
-public enum PowerSource: Sendable {
-	case ac
-	case battery
-	case unknown
-}
-
 public struct Readings: Sendable {
 	public var isLidClosed: Bool
 	public var powerSource: PowerSource

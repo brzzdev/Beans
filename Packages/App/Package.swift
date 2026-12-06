@@ -27,6 +27,7 @@ let package = Package(
 		.package(path: "../Dependencies/DepNSApp"),
 		.package(path: "../Dependencies/DepPowerAssertion"),
 		.package(path: "../Dependencies/DepSMAppService"),
+		.package(path: "../LidClosedOverride"),
 	],
 	targets: [
 		.target(
@@ -38,6 +39,7 @@ let package = Package(
 				"DepNSApp",
 				"DepPowerAssertion",
 				"DepSMAppService",
+				.product(name: "LidClosedOverride", package: "LidClosedOverride"),
 			],
 			path: "Sources",
 		),
@@ -48,9 +50,11 @@ let package = Package(
 				.product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
 				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
 				"DepBatteryLevel",
+				"DepLidClosedOverride",
 				"DepNSApp",
 				"DepPowerAssertion",
 				"DepSMAppService",
+				.product(name: "LidClosedOverride", package: "LidClosedOverride"),
 			],
 			path: "Tests",
 		),
