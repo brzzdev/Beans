@@ -59,7 +59,7 @@ jobs:
           -authenticationKeyIssuerID $APP_STORE_CONNECT_ISSUER_ID
           | xcbeautify --is-ci
 
-      - name: Export and notarize
+      - name: Export
         run: >
           xcodebuild -exportArchive
           -archivePath $RUNNER_TEMP/Beans.xcarchive
@@ -70,6 +70,16 @@ jobs:
           -authenticationKeyID $APP_STORE_CONNECT_KEY_ID
           -authenticationKeyIssuerID $APP_STORE_CONNECT_ISSUER_ID
           | xcbeautify --is-ci
+
+      - name: Notarize
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/export/Beans.app" "$RUNNER_TEMP/Beans-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/Beans-notarize.zip" \
+            --key ~/private_keys/"AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8" \
+            --key-id "$APP_STORE_CONNECT_KEY_ID" \
+            --issuer "$APP_STORE_CONNECT_ISSUER_ID" \
+            --wait
+          xcrun stapler staple "$RUNNER_TEMP/export/Beans.app"
 
       - name: Create zip
         run: |
