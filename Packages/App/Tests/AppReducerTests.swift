@@ -437,7 +437,7 @@ struct AppReducerTests {
 		}
 		#expect(openCount.get() == 1)
 
-		await clock.advance(by: .seconds(2))
+		await clock.advance(by: .seconds(10))
 		await store.receive(\.helperStatusUpdated, .enabled) {
 			$0.helperStatus = .enabled
 		}

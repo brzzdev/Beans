@@ -90,8 +90,8 @@ public struct AppReducer: Reducer, Sendable {
 		case timer
 	}
 
-	private static let helperApprovalPollInterval = Duration.seconds(1)
-	private static let helperApprovalPolls = 300
+	private static let helperApprovalPollInterval = Duration.seconds(2)
+	private static let helperApprovalPolls = 60
 
 	/// Well inside the helper's lease, so one late renewal doesn't end the override.
 	private static let leaseRenewalInterval = OverridePolicy.leaseDuration / 4
