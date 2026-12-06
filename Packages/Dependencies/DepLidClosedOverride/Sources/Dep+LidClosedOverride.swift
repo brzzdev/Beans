@@ -41,19 +41,7 @@ extension LidClosedOverrideClient: DependencyKey {
 	public static let liveValue = Self(
 		arm: { try await HelperConnection.shared.send(.arm) },
 		disarm: { try await HelperConnection.shared.send(.disarm) },
-		hasLid: {
-			let rootDomain = IOServiceGetMatchingService(
-				kIOMainPortDefault,
-				IOServiceMatching("IOPMrootDomain"),
-			)
-			defer { IOObjectRelease(rootDomain) }
-			return IORegistryEntryCreateCFProperty(
-				rootDomain,
-				kAppleClamshellStateKey as CFString,
-				kCFAllocatorDefault,
-				0,
-			) != nil
-		},
+		hasLid: { RootDomain.bool(kAppleClamshellStateKey) != nil },
 		helperStatus: {
 			switch daemon.status {
 			case .enabled: .enabled

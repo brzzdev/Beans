@@ -29,9 +29,9 @@ struct HelperEnvironment {
 
 extension HelperEnvironment {
 	static let live = Self(
-		clamshellCausesSleep: { rootDomainProperty(kAppleClamshellCausesSleepKey) ?? false },
-		isLidClosed: { rootDomainProperty(kAppleClamshellStateKey) ?? false },
-		isSleepDisabled: { rootDomainProperty(sleepDisabledKey) },
+		clamshellCausesSleep: { RootDomain.bool(kAppleClamshellCausesSleepKey) ?? false },
+		isLidClosed: { RootDomain.bool(kAppleClamshellStateKey) ?? false },
+		isSleepDisabled: { RootDomain.bool(sleepDisabledKey) },
 		now: { ContinuousClock.now },
 		ownsSetting: {
 			FileManager.default.fileExists(atPath: ownershipMarker.path(percentEncoded: false))
@@ -83,14 +83,4 @@ extension HelperEnvironment {
 
 	/// The kernel's own key; IOKit publishes no constant for it.
 	private static let sleepDisabledKey = "SleepDisabled"
-
-	private static func rootDomainProperty(_ key: String) -> Bool? {
-		let rootDomain = IOServiceGetMatchingService(
-			kIOMainPortDefault,
-			IOServiceMatching("IOPMrootDomain"),
-		)
-		defer { IOObjectRelease(rootDomain) }
-		return IORegistryEntryCreateCFProperty(rootDomain, key as CFString, kCFAllocatorDefault, 0)?
-			.takeRetainedValue() as? Bool
-	}
 }
