@@ -1,5 +1,4 @@
 import Foundation
-import IOKit.ps
 import IOKit.pwr_mgt
 import LidClosedOverride
 import OSLog
@@ -37,7 +36,7 @@ extension HelperEnvironment {
 		ownsSetting: {
 			FileManager.default.fileExists(atPath: ownershipMarker.path(percentEncoded: false))
 		},
-		powerSource: { internalBatteryPowerSource() },
+		powerSource: { PowerSource.current },
 		runPMSet: { sleepDisabled in
 			let process = Process()
 			process.executableURL = URL(filePath: "/usr/bin/pmset")
@@ -84,27 +83,6 @@ extension HelperEnvironment {
 
 	/// The kernel's own key; IOKit publishes no constant for it.
 	private static let sleepDisabledKey = "SleepDisabled"
-
-	/// `IOPSGetProvidingPowerSourceType` answers "AC Power" when its own lookup fails, so read the
-	/// internal battery's state, which is simply missing on failure.
-	private static func internalBatteryPowerSource() -> PowerSource {
-		guard
-			let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-			let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef]
-		else {
-			return .unknown
-		}
-		let battery = sources.lazy
-			.compactMap {
-				IOPSGetPowerSourceDescription(snapshot, $0)?.takeUnretainedValue() as? [String: Any]
-			}
-			.first { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }
-		switch battery?[kIOPSPowerSourceStateKey] as? String {
-		case kIOPSACPowerValue: return .ac
-		case kIOPSBatteryPowerValue: return .battery
-		default: return .unknown
-		}
-	}
 
 	private static func rootDomainProperty(_ key: String) -> Bool? {
 		let rootDomain = IOServiceGetMatchingService(
