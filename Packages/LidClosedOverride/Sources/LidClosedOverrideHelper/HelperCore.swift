@@ -20,11 +20,15 @@ struct HelperCore {
 
 	private var armed: Armed?
 	private let environment: HelperEnvironment
+	private var isSleepPending = false
 	private var lastEndReason: EndReason?
 	private var ownsSetting: Bool
 
 	var state: OverrideState {
-		armed == nil ? .off(lastEndReason) : .on
+		if armed != nil {
+			return .on
+		}
+		return ownsSetting ? .off(.sleepSettingFailed) : .off(lastEndReason)
 	}
 
 	init(environment: HelperEnvironment) {
@@ -60,7 +64,11 @@ struct HelperCore {
 
 	mutating func tick() {
 		guard armed != nil else {
-			releaseSetting(sleepIfLidClosed: true)
+			if ownsSetting {
+				releaseSetting(sleepIfLidClosed: true)
+			} else {
+				sleepIfPending()
+			}
 			return
 		}
 		let readings = environment.readings()
@@ -95,6 +103,7 @@ struct HelperCore {
 			}
 		}
 		armed = Armed(policy: OverridePolicy(now: environment.now()), session: session)
+		isSleepPending = false
 		lastEndReason = nil
 		logger.info("Lid-closed override on")
 	}
@@ -117,8 +126,8 @@ struct HelperCore {
 		}
 		ownsSetting = false
 		_ = environment.setOwnsSetting(false)
-		guard sleepIfLidClosed, environment.lidClosureCausesSleep() else { return }
-		sleepNow()
+		isSleepPending = sleepIfLidClosed
+		sleepIfPending()
 	}
 
 	/// `pmset` hands the change to powerd, which applies it later, so wait for the kernel to agree.
@@ -134,10 +143,17 @@ struct HelperCore {
 	}
 
 	/// The kernel doesn't re-check the lid when `SleepDisabled` clears, so a shut Mac stays awake.
-	private func sleepNow() {
+	/// A refused request stays pending for the next tick.
+	private mutating func sleepIfPending() {
+		guard isSleepPending else { return }
+		guard environment.isLidClosed(), environment.clamshellCausesSleep() else {
+			isSleepPending = false
+			return
+		}
 		for _ in 0 ..< Self.sleepAttempts {
 			if environment.sleepSystem() {
 				logger.info("Lid closed, sleeping")
+				isSleepPending = false
 				return
 			}
 			environment.wait(Self.sleepRetryInterval)

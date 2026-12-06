@@ -1,12 +1,12 @@
 public enum HelperRequest: Codable, Sendable {
 	case arm
-	/// Also clears a setting left behind by an earlier crash.
 	case disarm
 	case renewLease
 }
 
 public enum OverrideState: Codable, Equatable, Sendable {
-	/// `nil` when the override was never on, or the user turned it off.
+	/// `nil` when the override was never on, or the user turned it off. `sleepSettingFailed` also
+	/// while the helper still holds a setting it failed to clear.
 	case off(EndReason?)
 	case on
 }

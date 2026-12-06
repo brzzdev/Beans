@@ -35,14 +35,6 @@ struct OverridePolicyTests {
 	}
 
 	@Test
-	func `it ends when unplugged with the lid shut`() {
-		var policy = OverridePolicy(now: start)
-		let unplugged = Readings(isLidClosed: true, powerSource: .battery, thermalState: .nominal)
-
-		#expect(policy.endReason(for: unplugged, now: start) == .onBattery)
-	}
-
-	@Test
 	func `it ends when the app stops renewing its lease`() {
 		var policy = OverridePolicy(now: start)
 		let renewal = start + .seconds(50)

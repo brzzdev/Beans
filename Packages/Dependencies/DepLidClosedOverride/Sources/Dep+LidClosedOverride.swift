@@ -12,6 +12,11 @@ extension DependencyValues {
 	}
 }
 
+public enum LidClosedOverrideError: Error {
+	/// The helper couldn't clear `SleepDisabled`, so unregistering it would leave sleep disabled.
+	case settingStillHeld
+}
+
 public enum HelperStatus: Sendable {
 	case enabled
 	case notRegistered
@@ -26,7 +31,8 @@ public struct LidClosedOverrideClient: Sendable {
 	public var helperStatus: @Sendable () -> HelperStatus = { .notRegistered }
 	public var openHelperSettings: @Sendable () -> Void
 	public var registerHelper: @Sendable () throws -> Void
-	/// Unregistering stops the helper for good, so a running helper must clear its setting first.
+	/// Throws ``LidClosedOverrideError/settingStillHeld`` rather than unregistering a helper that
+	/// still holds `SleepDisabled`.
 	public var removeHelper: @Sendable () async throws -> Void
 	public var renewLease: @Sendable () async throws -> OverrideState
 }
@@ -46,8 +52,11 @@ extension LidClosedOverrideClient: DependencyKey {
 		openHelperSettings: { SMAppService.openSystemSettingsLoginItems() },
 		registerHelper: { try daemon.register() },
 		removeHelper: {
-			if daemon.status == .enabled {
-				_ = try await HelperConnection.shared.send(.disarm)
+			if
+				daemon.status == .enabled,
+				try await HelperConnection.shared.send(.disarm) == .off(.sleepSettingFailed)
+			{
+				throw LidClosedOverrideError.settingStillHeld
 			}
 			try await daemon.unregister()
 		},
@@ -61,7 +70,7 @@ extension LidClosedOverrideClient: DependencyKey {
 	}
 }
 
-/// One session for the app's lifetime: the helper ends the override when the arming session closes.
+/// One session for the app's lifetime, since the override belongs to the session that armed it.
 private final class HelperConnection: Sendable {
 	static let shared = HelperConnection()
 

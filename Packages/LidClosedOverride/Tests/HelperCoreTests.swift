@@ -34,6 +34,47 @@ struct HelperCoreTests {
 	}
 
 	@Test
+	func `a failed clear is reported and retried on the next tick`() {
+		let system = FakeSystem(
+			isLidClosed: true,
+			ownsSetting: true,
+			pmsetFailures: 1,
+			sleepDisabled: true,
+		)
+		var core = HelperCore(environment: system.environment)
+
+		core.start()
+		#expect(core.state == .off(.sleepSettingFailed))
+
+		core.tick()
+		#expect(core.state == .off(nil))
+		#expect(
+			system.events == [
+				.pmset(sleepDisabled: false),
+				.pmset(sleepDisabled: false),
+				.sleep,
+			],
+		)
+	}
+
+	@Test
+	func `a refused sleep is retried on later ticks`() {
+		let system = FakeSystem(
+			isLidClosed: true,
+			ownsSetting: true,
+			sleepDisabled: true,
+			sleepRefusals: 3,
+		)
+		var core = HelperCore(environment: system.environment)
+
+		core.start()
+		#expect(system.events == [.pmset(sleepDisabled: false)])
+
+		core.tick()
+		#expect(system.events == [.pmset(sleepDisabled: false), .sleep])
+	}
+
+	@Test
 	func `the setting is not made when its ownership cannot be recorded`() {
 		let system = FakeSystem(recordingFails: true)
 		var core = HelperCore(environment: system.environment)
@@ -105,10 +146,12 @@ private final class FakeSystem: Sendable {
 		var kernelLag: Int
 		var ownsSetting: Bool
 		var pendingReads = 0
+		var pmsetFailures: Int
 		var powerSource = PowerSource.ac
 		var recordingFails: Bool
 		var requestedSleepDisabled: Bool
 		var sleepDisabled: Bool
+		var sleepRefusals: Int
 	}
 
 	private let state: Mutex<State>
@@ -127,6 +170,7 @@ private final class FakeSystem: Sendable {
 
 	var environment: HelperEnvironment {
 		HelperEnvironment(
+			clamshellCausesSleep: { self.state.withLock { !$0.isDocked } },
 			isLidClosed: { self.state.withLock(\.isLidClosed) },
 			isSleepDisabled: {
 				self.state.withLock { state in
@@ -138,19 +182,20 @@ private final class FakeSystem: Sendable {
 					return state.sleepDisabled
 				}
 			},
-			lidClosureCausesSleep: {
-				self.state.withLock { $0.isLidClosed && !$0.isDocked }
-			},
 			now: { ContinuousClock.now },
 			ownsSetting: { self.ownsSetting },
 			powerSource: { self.state.withLock(\.powerSource) },
 			runPMSet: { sleepDisabled in
 				self.state.withLock { state in
 					state.events.append(.pmset(sleepDisabled: sleepDisabled))
+					guard state.pmsetFailures == 0 else {
+						state.pmsetFailures -= 1
+						return false
+					}
 					state.requestedSleepDisabled = sleepDisabled
 					state.pendingReads = state.kernelLag
+					return true
 				}
-				return true
 			},
 			setOwnsSetting: { owns in
 				self.state.withLock { state in
@@ -162,6 +207,10 @@ private final class FakeSystem: Sendable {
 			sleepSystem: {
 				self.state.withLock { state in
 					guard !state.sleepDisabled else { return false }
+					guard state.sleepRefusals == 0 else {
+						state.sleepRefusals -= 1
+						return false
+					}
 					state.events.append(.sleep)
 					return true
 				}
@@ -178,8 +227,10 @@ private final class FakeSystem: Sendable {
 		isLidClosed: Bool = false,
 		kernelLag: Int = 0,
 		ownsSetting: Bool = false,
+		pmsetFailures: Int = 0,
 		recordingFails: Bool = false,
 		sleepDisabled: Bool = false,
+		sleepRefusals: Int = 0,
 	) {
 		state = Mutex(
 			State(
@@ -187,9 +238,11 @@ private final class FakeSystem: Sendable {
 				isLidClosed: isLidClosed,
 				kernelLag: kernelLag,
 				ownsSetting: ownsSetting,
+				pmsetFailures: pmsetFailures,
 				recordingFails: recordingFails,
 				requestedSleepDisabled: sleepDisabled,
 				sleepDisabled: sleepDisabled,
+				sleepRefusals: sleepRefusals,
 			),
 		)
 	}

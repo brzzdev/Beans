@@ -6,7 +6,7 @@ public enum PowerSource: Sendable {
 	case unknown
 }
 
-public struct Readings: Equatable, Sendable {
+public struct Readings: Sendable {
 	public var isLidClosed: Bool
 	public var powerSource: PowerSource
 	public var thermalState: ProcessInfo.ThermalState

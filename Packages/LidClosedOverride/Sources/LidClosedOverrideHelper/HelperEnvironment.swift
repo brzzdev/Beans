@@ -6,11 +6,11 @@ import OSLog
 
 /// The helper's I/O, at the lowest seam each one has.
 struct HelperEnvironment {
+	/// Whether macOS sleeps when the lid shuts: false when docked to an external display.
+	var clamshellCausesSleep: @Sendable () -> Bool
 	var isLidClosed: @Sendable () -> Bool
 	/// `nil` when the root power domain can't be read.
 	var isSleepDisabled: @Sendable () -> Bool?
-	/// Whether macOS sleeps for the lid being shut: false when docked to an external display.
-	var lidClosureCausesSleep: @Sendable () -> Bool
 	var now: @Sendable () -> ContinuousClock.Instant
 	var ownsSetting: @Sendable () -> Bool
 	var powerSource: @Sendable () -> PowerSource
@@ -30,12 +30,9 @@ struct HelperEnvironment {
 
 extension HelperEnvironment {
 	static let live = Self(
+		clamshellCausesSleep: { rootDomainProperty(kAppleClamshellCausesSleepKey) ?? false },
 		isLidClosed: { rootDomainProperty(kAppleClamshellStateKey) ?? false },
 		isSleepDisabled: { rootDomainProperty(sleepDisabledKey) },
-		lidClosureCausesSleep: {
-			rootDomainProperty(kAppleClamshellStateKey) == true
-				&& rootDomainProperty(kAppleClamshellCausesSleepKey) == true
-		},
 		now: { ContinuousClock.now },
 		ownsSetting: {
 			FileManager.default.fileExists(atPath: ownershipMarker.path(percentEncoded: false))
@@ -78,7 +75,7 @@ extension HelperEnvironment {
 			return IOPMSleepSystem(connection) == kIOReturnSuccess
 		},
 		thermalState: { ProcessInfo.processInfo.thermalState },
-		wait: { duration in Thread.sleep(forTimeInterval: duration.timeInterval) },
+		wait: { duration in Thread.sleep(forTimeInterval: duration / .seconds(1)) },
 	)
 
 	private static let ownershipMarker = URL(
@@ -117,12 +114,5 @@ extension HelperEnvironment {
 		defer { IOObjectRelease(rootDomain) }
 		return IORegistryEntryCreateCFProperty(rootDomain, key as CFString, kCFAllocatorDefault, 0)?
 			.takeRetainedValue() as? Bool
-	}
-}
-
-extension Duration {
-	fileprivate var timeInterval: TimeInterval {
-		let (seconds, attoseconds) = components
-		return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
 	}
 }
