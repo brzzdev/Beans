@@ -16,7 +16,7 @@ let package = Package(
 	dependencies: [
 		.package(
 			url: "https://github.com/pointfreeco/swift-composable-architecture",
-			from: "1.27.0",
+			from: "1.27.1",
 			traits: [
 				.defaults,
 				"ComposableArchitecture2Deprecations",
