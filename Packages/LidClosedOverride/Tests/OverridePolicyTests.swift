@@ -5,6 +5,11 @@ import Testing
 struct OverridePolicyTests {
 	private let start = ContinuousClock.now
 
+	@Test
+	func `deliberate CI probe failure`() {
+		#expect(Bool(false))
+	}
+
 	@Test(arguments: [
 		(PowerSource.ac, ProcessInfo.ThermalState.fair, nil),
 		(.ac, .serious, EndReason.tooHot),
