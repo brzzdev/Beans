@@ -1,4 +1,5 @@
 set default-list
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Repo-scoped rather than the bare /tmp/swiftformat-base every repo in the family
 # shares: two checkouts on different config revisions otherwise fight over one

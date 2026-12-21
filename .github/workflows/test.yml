@@ -20,9 +20,11 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_26.5.app
 
       - name: Test
+        shell: bash
         run: >
           xcodebuild test
           -scheme Beans
           -destination 'platform=macOS'
           -skipMacroValidation
+          CODE_SIGNING_ALLOWED=NO
           | xcbeautify --is-ci
