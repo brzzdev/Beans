@@ -160,8 +160,10 @@ public struct AppReducer: Reducer, Sendable {
 				return recheckSleepSettingEffect()
 
 			case let .helperStatusUpdated(status):
+				let isNewlyEnabled = status == .enabled && state.helperStatus != .enabled
 				state.helperStatus = status
-				return .none
+				// It may still hold a setting from before it was disabled.
+				return isNewlyEnabled ? disarmEffect(state: &state) : .none
 
 			case let .lidClosedOverrideRequestFailed(helperStatus):
 				state.helperStatus = helperStatus

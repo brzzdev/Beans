@@ -99,6 +99,7 @@ private final class HelperConnection: Sendable {
 		do {
 			return try await sendOnce(request)
 		} catch {
+			try Task.checkCancellation()
 			return try await sendOnce(request)
 		}
 	}

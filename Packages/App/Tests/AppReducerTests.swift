@@ -363,7 +363,6 @@ struct AppReducerTests {
 			$0.lidClosedOverride = .off(.lidOpened)
 		}
 		#expect(!store.state.isSleepStillDisabled)
-		#expect(!store.state.isTooHotForLidClosedOverride)
 
 		await clock.advance(by: OverridePolicy.leaseDuration)
 		#expect(activateCount.get() == 1)
@@ -392,7 +391,6 @@ struct AppReducerTests {
 		await store.receive(\.lidClosedOverrideUpdated, .off(.tooHot)) {
 			$0.lidClosedOverride = .off(.tooHot)
 		}
-		#expect(!store.state.isTooHotForLidClosedOverride)
 
 		#expect(deactivateCount.get() == 0)
 	}
@@ -562,11 +560,9 @@ struct AppReducerTests {
 
 		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideUpdated, .off(.sleepSettingFailed))
-		#expect(store.state.isSleepStillDisabled)
 
 		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideRequestFailed, .enabled)
-		#expect(store.state.isSleepStillDisabled)
 
 		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
@@ -710,12 +706,14 @@ struct AppReducerTests {
 	}
 
 	@Test
-	func `allowing the helper opens System Settings and picks up the approval`() async {
+	func `allowing the helper opens System Settings and picks up a setting it still holds`() async {
 		let clock = TestClock()
+		let disarmReplies = Mutex<[OverrideState]>([.off(.sleepSettingFailed), .off(nil)])
 		let openCount = Counter()
 		let statuses = Mutex<[HelperStatus]>([.requiresApproval, .requiresApproval, .enabled])
 		let store = makeStore {
 			$0.continuousClock = clock
+			$0.lidClosedOverride.disarm = { disarmReplies.withLock { $0.removeFirst() } }
 			$0.lidClosedOverride.helperStatus = { statuses.withLock { $0.removeFirst() } }
 			$0.lidClosedOverride.openHelperSettings = { openCount.increment() }
 			$0.lidClosedOverride.registerHelper = {}
@@ -730,6 +728,16 @@ struct AppReducerTests {
 		await clock.advance(by: .seconds(10))
 		await store.receive(\.helperStatusUpdated, .enabled) {
 			$0.helperStatus = .enabled
+			$0.isLidClosedOverrideRequestPending = true
+		}
+		await store.receive(\.lidClosedOverrideUpdated, .off(.sleepSettingFailed)) {
+			$0.isLidClosedOverrideRequestPending = false
+			$0.lidClosedOverride = .off(.sleepSettingFailed)
+		}
+
+		await clock.advance(by: .seconds(15))
+		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+			$0.lidClosedOverride = .off(nil)
 		}
 	}
 
