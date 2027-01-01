@@ -86,6 +86,16 @@ private struct LidClosedOverrideItems: View {
 
 	@Bindable var store: StoreOf<AppReducer>
 
+	private var subtitle: String? {
+		if store.isSleepStillDisabled {
+			return "Sleep is still disabled. Helper is retrying…"
+		}
+		if store.isLidClosedOverrideUnavailable {
+			return "Connect power to use"
+		}
+		return store.isTooHotForLidClosedOverride ? "Mac is too hot" : nil
+	}
+
 	var body: some View {
 		switch store.helperStatus {
 		case .enabled:
@@ -93,8 +103,8 @@ private struct LidClosedOverrideItems: View {
 				isOn: $store.isLidClosedOverrideOn.sending(\.view.setLidClosedOverride),
 			) {
 				Text(Self.title)
-				if store.isLidClosedOverrideUnavailable {
-					Text("Connect power to use")
+				if let subtitle {
+					Text(subtitle)
 				}
 			}
 			.disabled(store.isLidClosedOverrideUnavailable)

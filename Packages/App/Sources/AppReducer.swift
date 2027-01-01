@@ -41,6 +41,14 @@ public struct AppReducer: Reducer, Sendable {
 			powerSource != .ac && !isLidClosedOverrideOn
 		}
 
+		public var isSleepStillDisabled: Bool {
+			lidClosedOverride == .off(.sleepSettingFailed)
+		}
+
+		public var isTooHotForLidClosedOverride: Bool {
+			lidClosedOverride == .off(.tooHot)
+		}
+
 		init() {}
 
 		#if DEBUG
@@ -69,6 +77,11 @@ public struct AppReducer: Reducer, Sendable {
 			self.powerSource = powerSource
 		}
 		#endif
+
+		mutating func clearHeatRefusal() {
+			guard isTooHotForLidClosedOverride else { return }
+			lidClosedOverride = .off(nil)
+		}
 	}
 
 	public enum Action: ViewAction {
@@ -77,6 +90,7 @@ public struct AppReducer: Reducer, Sendable {
 		case lidClosedOverrideUpdated(OverrideState)
 		case powerSourceUpdated(PowerSource)
 		case statusItemMiddleClicked
+		case thermalStateChanged
 		case timerFinished
 		case view(View)
 
@@ -102,6 +116,7 @@ public struct AppReducer: Reducer, Sendable {
 		case lidClosedOverride
 		case middleClickMonitor
 		case powerSourceMonitor
+		case thermalStateMonitor
 		case timer
 	}
 
@@ -114,6 +129,8 @@ public struct AppReducer: Reducer, Sendable {
 	/// Battery percentage at or below which an active session deactivates
 	/// when "deactivate on low battery" is enabled.
 	private static let lowBatteryThreshold = 10
+
+	private static let sleepSettingRecheckInterval = Duration.seconds(15)
 
 	@Dependency(\.continuousClock) var clock
 	@Dependency(\.lidClosedOverride) var lidClosedOverride
@@ -147,7 +164,10 @@ public struct AppReducer: Reducer, Sendable {
 				state.isLidClosedOverrideRequestPending = false
 				state.lidClosedOverride = overrideState
 				guard overrideState == .on else {
-					return endActivationStartedByOverride(state: &state)
+					return .merge(
+						endActivationStartedByOverride(state: &state),
+						state.isSleepStillDisabled ? recheckSleepSettingEffect() : .none,
+					)
 				}
 				// Only once the helper holds the override, so a refused arm leaves nothing running.
 				guard !state.isActive else {
@@ -157,6 +177,7 @@ public struct AppReducer: Reducer, Sendable {
 				return activate(state: &state, .indefinite)
 
 			case let .powerSourceUpdated(powerSource):
+				state.clearHeatRefusal()
 				state.powerSource = powerSource
 				return .none
 
@@ -171,6 +192,10 @@ public struct AppReducer: Reducer, Sendable {
 					return .none
 				}
 				return setLidClosedOverride(!state.isLidClosedOverrideOn, state: &state)
+
+			case .thermalStateChanged:
+				state.clearHeatRefusal()
+				return .none
 
 			case .view(.setup):
 				state.launchAtLogin = smAppService.isEnabled()
@@ -312,8 +337,15 @@ public struct AppReducer: Reducer, Sendable {
 			}
 		}
 		.cancellable(id: CancelID.powerSourceMonitor, cancelInFlight: true)
+		let thermalStateMonitor = Effect<Action>.run { send in
+			for await _ in lidClosedOverride.thermalStateChanges() {
+				await send(.thermalStateChanged)
+			}
+		}
+		.cancellable(id: CancelID.thermalStateMonitor, cancelInFlight: true)
 		return .merge(
 			powerSourceMonitor,
+			thermalStateMonitor,
 			state.helperStatus == .enabled ? disarmEffect(state: &state) : .none,
 		)
 	}
@@ -343,6 +375,10 @@ public struct AppReducer: Reducer, Sendable {
 		state.isLidClosedOverrideRequestPending = true
 		return .run { send in
 			var overrideState = try await lidClosedOverride.arm()
+			// Also the reply when `SleepDisabled` was never set, which only a disarm tells apart.
+			if overrideState == .off(.sleepSettingFailed) {
+				overrideState = try await lidClosedOverride.disarm()
+			}
 			await send(.lidClosedOverrideUpdated(overrideState))
 			while overrideState == .on {
 				try await clock.sleep(for: Self.leaseRenewalInterval)
@@ -358,6 +394,17 @@ public struct AppReducer: Reducer, Sendable {
 	private func disarmEffect(state: inout State) -> Effect<Action> {
 		state.isLidClosedOverrideRequestPending = true
 		return .run { send in
+			try await send(.lidClosedOverrideUpdated(lidClosedOverride.disarm()))
+		} catch: { error, send in
+			await helperRequestFailed(error, send: send)
+		}
+		.cancellable(id: CancelID.lidClosedOverride, cancelInFlight: true)
+	}
+
+	/// The helper retries on its own but never reports back, so ask until the setting is cleared.
+	private func recheckSleepSettingEffect() -> Effect<Action> {
+		.run { send in
+			try await clock.sleep(for: Self.sleepSettingRecheckInterval)
 			try await send(.lidClosedOverrideUpdated(lidClosedOverride.disarm()))
 		} catch: { error, send in
 			await helperRequestFailed(error, send: send)
@@ -401,6 +448,7 @@ public struct AppReducer: Reducer, Sendable {
 				try await lidClosedOverride.removeHelper()
 			} catch LidClosedOverrideError.settingStillHeld {
 				logger.error("Helper still holds SleepDisabled, not removing it")
+				await send(.lidClosedOverrideUpdated(.off(.sleepSettingFailed)))
 				await nsApp.showAlert(
 					"Beans can’t remove the helper yet",
 					"""
