@@ -377,7 +377,7 @@ struct AppReducerTests {
 		let store = makeStore(state: state) {
 			$0.continuousClock = clock
 			$0.lidClosedOverride.arm = { .on }
-			$0.lidClosedOverride.renewLease = { .off(.lidOpened) }
+			$0.lidClosedOverride.renewLease = { .off(.tooHot) }
 		}
 
 		await store.send(.view(.setLidClosedOverride(true))) {
@@ -389,9 +389,10 @@ struct AppReducerTests {
 		}
 
 		await clock.advance(by: OverridePolicy.leaseDuration / 2)
-		await store.receive(\.lidClosedOverrideUpdated, .off(.lidOpened)) {
-			$0.lidClosedOverride = .off(.lidOpened)
+		await store.receive(\.lidClosedOverrideUpdated, .off(.tooHot)) {
+			$0.lidClosedOverride = .off(.tooHot)
 		}
+		#expect(!store.state.isTooHotForLidClosedOverride)
 
 		#expect(deactivateCount.get() == 0)
 	}
@@ -520,24 +521,28 @@ struct AppReducerTests {
 		await store.send(.view(.setLidClosedOverride(true))) {
 			$0.isLidClosedOverrideRequestPending = true
 		}
-		await store.receive(\.lidClosedOverrideUpdated, .off(.appDisconnected)) {
+		await store.receive(\.lidClosedOverrideRequestFailed, .requiresApproval) {
+			$0.helperStatus = .requiresApproval
 			$0.isLidClosedOverrideRequestPending = false
 			$0.lidClosedOverride = .off(.appDisconnected)
-		}
-		await store.receive(\.helperStatusUpdated, .requiresApproval) {
-			$0.helperStatus = .requiresApproval
 		}
 	}
 
 	@Test
 	func `sleep shows as still disabled until the helper clears the setting`() async {
+		struct HelperUnreachable: Error {}
 		let clock = TestClock()
-		let disarmReplies = Mutex<[OverrideState]>([.off(.sleepSettingFailed), .off(nil)])
+		let disarmReplies = Mutex<[Result<OverrideState, HelperUnreachable>]>([
+			.success(.off(.sleepSettingFailed)),
+			.failure(HelperUnreachable()),
+			.success(.off(nil)),
+		])
 		let state = AppReducer.State(activation: .indefinite, helperStatus: .enabled)
 		let store = makeStore(state: state) {
 			$0.continuousClock = clock
 			$0.lidClosedOverride.arm = { .on }
-			$0.lidClosedOverride.disarm = { disarmReplies.withLock { $0.removeFirst() } }
+			$0.lidClosedOverride.disarm = { try disarmReplies.withLock { $0.removeFirst() }.get() }
+			$0.lidClosedOverride.helperStatus = { .enabled }
 			$0.lidClosedOverride.renewLease = { .off(.sleepSettingFailed) }
 		}
 
@@ -555,11 +560,15 @@ struct AppReducerTests {
 		}
 		#expect(store.state.isSleepStillDisabled)
 
-		await clock.advance(by: OverridePolicy.leaseDuration / 4)
+		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideUpdated, .off(.sleepSettingFailed))
 		#expect(store.state.isSleepStillDisabled)
 
-		await clock.advance(by: OverridePolicy.leaseDuration / 4)
+		await clock.advance(by: .seconds(15))
+		await store.receive(\.lidClosedOverrideRequestFailed, .enabled)
+		#expect(store.state.isSleepStillDisabled)
+
+		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
 			$0.lidClosedOverride = .off(nil)
 		}
@@ -583,25 +592,41 @@ struct AppReducerTests {
 
 	@Test
 	func `a refusal for heat shows until power or heat changes`() async {
-		let state = AppReducer.State(helperStatus: .enabled, powerSource: .ac)
+		let state = AppReducer.State(
+			activation: .indefinite,
+			helperStatus: .enabled,
+			powerSource: .ac,
+		)
 		let store = makeStore(state: state) {
 			$0.lidClosedOverride.arm = { .off(.tooHot) }
+			$0.lidClosedOverride.disarm = { .off(nil) }
 		}
 
-		for change in [AppReducer.Action.powerSourceUpdated(.ac), .thermalStateChanged] {
+		for change in [AppReducer.Action.thermalStateChanged, .powerSourceUpdated(.battery)] {
 			await store.send(.view(.setLidClosedOverride(true))) {
 				$0.isLidClosedOverrideRequestPending = true
 			}
 			await store.receive(\.lidClosedOverrideUpdated, .off(.tooHot)) {
 				$0.isLidClosedOverrideRequestPending = false
+				$0.isTooHotForLidClosedOverride = true
 				$0.lidClosedOverride = .off(.tooHot)
 			}
-			#expect(store.state.isTooHotForLidClosedOverride)
 
-			await store.send(change) {
+			await store.send(.view(.deactivate)) {
+				$0.activation = .inactive
+				$0.isLidClosedOverrideRequestPending = true
+			}
+			await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
+				$0.isLidClosedOverrideRequestPending = false
 				$0.lidClosedOverride = .off(nil)
 			}
-			#expect(!store.state.isTooHotForLidClosedOverride)
+
+			await store.send(change) {
+				$0.isTooHotForLidClosedOverride = false
+				if case let .powerSourceUpdated(powerSource) = change {
+					$0.powerSource = powerSource
+				}
+			}
 		}
 	}
 
@@ -721,14 +746,14 @@ struct AppReducerTests {
 		}
 
 		await store.send(.view(.removeHelper))
-		await store.receive(\.lidClosedOverrideUpdated, .off(.sleepSettingFailed)) {
+		await store.receive(\.helperRemovalBlocked) {
 			$0.lidClosedOverride = .off(.sleepSettingFailed)
 		}
 		await store.receive(\.helperStatusUpdated, .enabled)
 
 		#expect(alerts.withLock { $0 } == ["Beans can’t remove the helper yet"])
 
-		await clock.advance(by: OverridePolicy.leaseDuration / 4)
+		await clock.advance(by: .seconds(15))
 		await store.receive(\.lidClosedOverrideUpdated, .off(nil)) {
 			$0.lidClosedOverride = .off(nil)
 		}

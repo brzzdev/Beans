@@ -19,6 +19,8 @@ public struct AppReducer: Reducer, Sendable {
 		public var activation: Activation = .inactive
 		public var hasLid = false
 		public var helperStatus: HelperStatus = .notRegistered
+		/// Whether heat refused the last arm, until the heat or power may have changed.
+		public var isTooHotForLidClosedOverride = false
 		public var launchAtLogin = false
 		public var lidClosedOverride: OverrideState = .off(nil)
 		public var powerSource: PowerSource = .unknown
@@ -43,10 +45,6 @@ public struct AppReducer: Reducer, Sendable {
 
 		public var isSleepStillDisabled: Bool {
 			lidClosedOverride == .off(.sleepSettingFailed)
-		}
-
-		public var isTooHotForLidClosedOverride: Bool {
-			lidClosedOverride == .off(.tooHot)
 		}
 
 		init() {}
@@ -77,16 +75,13 @@ public struct AppReducer: Reducer, Sendable {
 			self.powerSource = powerSource
 		}
 		#endif
-
-		mutating func clearHeatRefusal() {
-			guard isTooHotForLidClosedOverride else { return }
-			lidClosedOverride = .off(nil)
-		}
 	}
 
 	public enum Action: ViewAction {
 		case batteryLevelUpdated(Int)
+		case helperRemovalBlocked
 		case helperStatusUpdated(HelperStatus)
+		case lidClosedOverrideRequestFailed(HelperStatus)
 		case lidClosedOverrideUpdated(OverrideState)
 		case powerSourceUpdated(PowerSource)
 		case statusItemMiddleClicked
@@ -156,12 +151,33 @@ public struct AppReducer: Reducer, Sendable {
 				}
 				return .none
 
+			case .helperRemovalBlocked:
+				// An override turned on since has its own reply.
+				guard !state.isLidClosedOverrideOn, !state.isLidClosedOverrideRequestPending else {
+					return .none
+				}
+				state.lidClosedOverride = .off(.sleepSettingFailed)
+				return recheckSleepSettingEffect()
+
 			case let .helperStatusUpdated(status):
 				state.helperStatus = status
 				return .none
 
+			case let .lidClosedOverrideRequestFailed(helperStatus):
+				state.helperStatus = helperStatus
+				state.isLidClosedOverrideRequestPending = false
+				// Only a reply can say that the helper cleared the setting.
+				if state.isSleepStillDisabled, helperStatus == .enabled {
+					return recheckSleepSettingEffect()
+				}
+				state.lidClosedOverride = .off(.appDisconnected)
+				return endActivationStartedByOverride(state: &state)
+
 			case let .lidClosedOverrideUpdated(overrideState):
 				state.isLidClosedOverrideRequestPending = false
+				if overrideState == .off(.tooHot), !state.isLidClosedOverrideOn {
+					state.isTooHotForLidClosedOverride = true
+				}
 				state.lidClosedOverride = overrideState
 				guard overrideState == .on else {
 					return .merge(
@@ -177,7 +193,7 @@ public struct AppReducer: Reducer, Sendable {
 				return activate(state: &state, .indefinite)
 
 			case let .powerSourceUpdated(powerSource):
-				state.clearHeatRefusal()
+				state.isTooHotForLidClosedOverride = false
 				state.powerSource = powerSource
 				return .none
 
@@ -194,7 +210,7 @@ public struct AppReducer: Reducer, Sendable {
 				return setLidClosedOverride(!state.isLidClosedOverrideOn, state: &state)
 
 			case .thermalStateChanged:
-				state.clearHeatRefusal()
+				state.isTooHotForLidClosedOverride = false
 				return .none
 
 			case .view(.setup):
@@ -230,10 +246,14 @@ public struct AppReducer: Reducer, Sendable {
 
 			case .view(.removeHelper):
 				state.isLidClosedOverrideRequestPending = false
-				state.lidClosedOverride = .off(nil)
+				if !state.isSleepStillDisabled {
+					state.lidClosedOverride = .off(nil)
+				}
 				return .merge(
 					.cancel(id: CancelID.helperApproval),
-					.cancel(id: CancelID.lidClosedOverride),
+					state.isSleepStillDisabled
+						? recheckSleepSettingEffect()
+						: .cancel(id: CancelID.lidClosedOverride),
 					endActivationStartedByOverride(state: &state),
 					removeHelperEffect(),
 				)
@@ -373,11 +393,13 @@ public struct AppReducer: Reducer, Sendable {
 
 	private func armEffect(state: inout State) -> Effect<Action> {
 		state.isLidClosedOverrideRequestPending = true
+		state.isTooHotForLidClosedOverride = false
 		return .run { send in
 			var overrideState = try await lidClosedOverride.arm()
 			// Also the reply when `SleepDisabled` was never set, which only a disarm tells apart.
 			if overrideState == .off(.sleepSettingFailed) {
-				overrideState = try await lidClosedOverride.disarm()
+				try Task.checkCancellation()
+				overrideState = await (try? lidClosedOverride.disarm()) ?? overrideState
 			}
 			await send(.lidClosedOverrideUpdated(overrideState))
 			while overrideState == .on {
@@ -415,8 +437,7 @@ public struct AppReducer: Reducer, Sendable {
 	/// The failure dropped the session, which ends the override, and may mean approval was revoked.
 	private func helperRequestFailed(_ error: any Error, send: Send<Action>) async {
 		logger.error("Lid-closed override request failed: \(error)")
-		await send(.lidClosedOverrideUpdated(.off(.appDisconnected)))
-		await send(.helperStatusUpdated(lidClosedOverride.helperStatus()))
+		await send(.lidClosedOverrideRequestFailed(lidClosedOverride.helperStatus()))
 	}
 
 	private func allowHelperEffect() -> Effect<Action> {
@@ -448,7 +469,7 @@ public struct AppReducer: Reducer, Sendable {
 				try await lidClosedOverride.removeHelper()
 			} catch LidClosedOverrideError.settingStillHeld {
 				logger.error("Helper still holds SleepDisabled, not removing it")
-				await send(.lidClosedOverrideUpdated(.off(.sleepSettingFailed)))
+				await send(.helperRemovalBlocked)
 				await nsApp.showAlert(
 					"Beans can’t remove the helper yet",
 					"""
