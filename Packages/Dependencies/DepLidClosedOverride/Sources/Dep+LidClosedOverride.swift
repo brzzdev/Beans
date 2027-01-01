@@ -1,5 +1,6 @@
 public import Dependencies
 import DependenciesMacros
+import Foundation
 import IOKit.pwr_mgt
 public import LidClosedOverride
 import ServiceManagement
@@ -35,6 +36,7 @@ public struct LidClosedOverrideClient: Sendable {
 	/// still holds `SleepDisabled`.
 	public var removeHelper: @Sendable () async throws -> Void
 	public var renewLease: @Sendable () async throws -> OverrideState
+	public var thermalStateChanges: @Sendable () -> AsyncStream<Void> = { .finished }
 }
 
 extension LidClosedOverrideClient: DependencyKey {
@@ -62,6 +64,21 @@ extension LidClosedOverrideClient: DependencyKey {
 			try await daemon.unregister()
 		},
 		renewLease: { try await HelperConnection.shared.send(.renewLease) },
+		thermalStateChanges: {
+			// The system posts changes only to a process that has read the state.
+			_ = ProcessInfo.processInfo.thermalState
+			return AsyncStream { continuation in
+				let task = Task {
+					let changes = NotificationCenter.default.notifications(
+						named: ProcessInfo.thermalStateDidChangeNotification,
+					)
+					for await _ in changes {
+						continuation.yield()
+					}
+				}
+				continuation.onTermination = { _ in task.cancel() }
+			}
+		},
 	)
 
 	public static let testValue = Self()
@@ -82,6 +99,7 @@ private final class HelperConnection: Sendable {
 		do {
 			return try await sendOnce(request)
 		} catch {
+			try Task.checkCancellation()
 			return try await sendOnce(request)
 		}
 	}
